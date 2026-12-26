@@ -1,0 +1,2544 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>猫钻被子小游戏原型</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  /* 防长按选中/拷贝菜单/放大镜（微信 WKWebView 尤其）：全页面不可选、不可拖拽。
+     注意：光靠 CSS 在微信里挡不住长按菜单，必须配合 JS 里 touchstart 的
+     passive:false + preventDefault（见脚本底部输入层）。这里用 !important
+     防止后续规则覆盖，并覆盖伪元素。 */
+  *,*::before,*::after{box-sizing:border-box;-webkit-tap-highlight-color:transparent;
+    -webkit-user-select:none!important;user-select:none!important;
+    -webkit-touch-callout:none!important;-webkit-user-drag:none}
+  html,body,#app,#stage,canvas,header,#bottom,#hint,.catcard,button{
+    -webkit-user-select:none!important;user-select:none!important;
+    -webkit-touch-callout:none!important}
+  html,body{height:100%;touch-action:none;overscroll-behavior:none;
+    -webkit-text-size-adjust:100%;text-size-adjust:100%}
+  button{touch-action:none}
+  /* 结算/菜单面板保留纵向滚动。注意 touch-action 按祖先链取交集：
+     只给 .sheet 写 pan-y 没用，手指落在卡片按钮上时按钮的 none 会把
+     整个手势判成不可滚动（15 关卡片滑不动的根因之一），面板内按钮
+     必须一并 pan-y，点按仍正常派 click、滑动则交给滚动容器。 */
+  .sheet,.sheet button{touch-action:pan-y}
+  body{
+    margin:0;font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;color:#f5ead9;
+    background:
+      radial-gradient(700px 420px at 18% -6%,rgba(243,115,33,.20),transparent 60%),
+      radial-gradient(900px 600px at 90% 110%,rgba(64,72,160,.35),transparent 60%),
+      #0d1026;
+    overflow:hidden;
+  }
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.5;
+    background-image:radial-gradient(1.5px 1.5px at 12% 18%,#ffe9b8 50%,transparent 51%),
+      radial-gradient(1px 1px at 82% 12%,#fff 50%,transparent 51%),
+      radial-gradient(1.5px 1.5px at 68% 34%,#ffe9b8 50%,transparent 51%),
+      radial-gradient(1px 1px at 28% 72%,#fff 50%,transparent 51%),
+      radial-gradient(1.5px 1.5px at 92% 66%,#ffe9b8 50%,transparent 51%),
+      radial-gradient(1px 1px at 6% 88%,#fff 50%,transparent 51%);}
+  #app{position:relative;max-width:500px;margin:0 auto;height:100dvh;display:flex;flex-direction:column;gap:8px;
+    touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+    padding:calc(8px + env(safe-area-inset-top,0px)) 10px calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));}
+  /* 顶栏只留右侧功能按钮：提示 + 选关，关卡名改放舞台角落小字 */
+  header{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-height:52px}
+  .iconbtn{width:44px;height:44px;flex:0 0 44px;border-radius:14px;border:1px solid rgba(255,255,255,.14);
+    background:rgba(255,255,255,.06);color:#f5ead9;font-size:19px;cursor:pointer;display:grid;place-items:center}
+  .iconbtn:active{transform:scale(.94)}
+#stage{position:relative;flex:1;min-height:0;border-radius:24px;overflow:hidden;touch-action:none;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+    box-shadow:0 18px 44px rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.08);background:#171b3d}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none}
+  canvas:active{cursor:grabbing}
+  #toast{position:absolute;left:50%;top:14px;transform:translate(-50%,-8px);max-width:88%;padding:8px 14px;border-radius:999px;
+    background:rgba(16,18,44,.88);border:1px solid rgba(255,207,135,.4);color:#ffe9c4;font-size:14px;font-weight:700;
+    opacity:0;pointer-events:none;transition:all .25s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:5}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  #lvlTag{position:absolute;left:12px;top:12px;z-index:4;pointer-events:none;
+    padding:5px 11px;border-radius:999px;background:rgba(16,18,44,.55);
+    border:1px solid rgba(255,255,255,.12);color:#e8e4f5;
+    font-size:12.5px;font-weight:700;letter-spacing:.02em}
+  .overlay{position:absolute;inset:0;z-index:6;display:none;align-items:flex-end;justify-content:center;
+    background:linear-gradient(180deg,rgba(10,12,34,.12),rgba(10,12,34,.55))}
+  .overlay.show{display:flex}
+  .sheet{width:100%;margin:10px;padding:18px 18px calc(16px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    border-radius:22px;background:rgba(24,27,58,.96);
+    max-height:56dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+    border:1px solid rgba(255,207,135,.28);box-shadow:0 16px 40px rgba(0,0,0,.5)}
+  .overlay.show .sheet{animation:sheetIn .3s cubic-bezier(.2,.9,.3,1)}
+  @keyframes sheetIn{from{transform:translateY(18px);opacity:.4}to{transform:none;opacity:1}}
+  .sheet h1{font-family:"ZCOOL KuaiLe","PingFang SC",sans-serif;font-weight:400;margin:0 0 4px;font-size:34px;color:#ffe9c4}
+  .sheet h2{font-family:"ZCOOL KuaiLe","PingFang SC",sans-serif;font-weight:400;margin:0 0 4px;font-size:26px;color:#ffe9c4}
+  .sheet p{margin:0 0 12px;color:#c6c9e8;font-size:14px;line-height:1.55}
+  .how{display:grid;gap:8px;margin:0 0 14px;padding:0;list-style:none}
+  .how li{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:#e8e4f5;line-height:1.45}
+  .how>li>b{flex:0 0 24px;height:24px;border-radius:50%;background:#f37321;color:#fff;display:grid;place-items:center;font-size:13px;margin-top:1px}
+  .how span b{color:#ffb02e}
+  .stars{font-size:40px;letter-spacing:8px;text-align:center;line-height:1.1;color:#454b7d}
+  .stars .lit{color:#ffb02e;text-shadow:0 0 18px rgba(255,176,46,.65);display:inline-block;animation:pop .45s backwards}
+  .stars .lit:nth-child(2){animation-delay:.14s}.stars .lit:nth-child(3){animation-delay:.28s}
+  @keyframes pop{0%{transform:scale(.2) rotate(-24deg)}70%{transform:scale(1.35) rotate(6deg)}100%{transform:scale(1)}}
+  .quote{text-align:center;font-size:15px;color:#ffe9c4;font-weight:700;margin:6px 0 12px;line-height:1.5}
+  .bars{display:grid;gap:8px;margin-bottom:14px}
+  .bar{display:grid;grid-template-columns:86px 1fr 38px;align-items:center;gap:8px;font-size:13px;color:#c6c9e8}
+  .bar .track{height:10px;border-radius:99px;background:#2c3160;overflow:hidden}
+  .bar .fill{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#f37321,#ffb02e);transition:width .7s cubic-bezier(.2,.9,.3,1)}
+  .bar output{text-align:right;font-weight:900;color:#ffe9c4}
+  .row{display:flex;gap:10px}
+  .btn{flex:1;min-height:50px;border-radius:16px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);
+    color:#f5ead9;font:700 16px "Noto Sans SC",sans-serif;cursor:pointer;padding:10px 12px}
+  .btn:active{transform:scale(.97)}
+  .btn.primary{background:linear-gradient(180deg,#ff8a3d,#f37321);border-color:#ffa25e;color:#fff;box-shadow:0 8px 20px rgba(243,115,33,.35)}
+  .btn:disabled{opacity:.38;box-shadow:none}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+  .grid button{min-height:74px;border-radius:16px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);
+    color:#f5ead9;cursor:pointer;font:700 15px "Noto Sans SC",sans-serif;padding:8px 4px;line-height:1.35}
+  .grid button small{display:block;color:#ffb02e;font-size:13px;letter-spacing:2px}
+  .grid button{position:relative}
+  .grid button.cur{border-color:#f37321;background:rgba(243,115,33,.18);
+    box-shadow:0 0 0 2px rgba(243,115,33,.35)}
+  .grid button .curtag{color:#ffb02e;font-weight:900}
+  /* 选关底部抽屉：fixed 遮罩盖住整屏（含顶栏与底部拇指区），抽屉从底部
+     升起约 85% 屏高，顶部留一小条半透明遮罩透出游戏；点遮罩/关闭按钮/
+     下拉抽屉都只是关抽屉，保持当前关卡与进度。抽屉内只有卡片列表滚动，
+     标题区与底部按钮固定。 */
+  #menu{position:fixed;inset:0;z-index:60;background:rgba(6,8,24,.55);
+    opacity:0;transition:opacity .28s}
+  #menu.open{opacity:1}
+  #menu.dragging{transition:none}
+  #menu .sheet{width:100%;max-width:500px;height:85dvh;max-height:85dvh;margin:0;
+    border-radius:26px 26px 0 0;border-bottom:none;
+    padding:8px 18px calc(14px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    display:flex;flex-direction:column;overflow:hidden;animation:none;
+    transform:translateY(102%);transition:transform .32s cubic-bezier(.2,.9,.3,1)}
+  #menu.open .sheet{transform:translateY(0)}
+  #menu.dragging .sheet{transition:none}
+  #menu .sheet .row{flex:0 0 auto}
+  #menu .sheet .row .btn{min-height:48px;font-size:15px;padding:8px 6px}
+  .drawer-head{flex:0 0 auto;touch-action:none;cursor:grab;padding:2px 0 4px}
+  .drawer-head:active{cursor:grabbing}
+  .grab{width:44px;height:5px;border-radius:99px;background:rgba(255,233,196,.45);margin:2px auto 12px}
+  .drawer-title-row{display:flex;align-items:flex-start;gap:10px}
+  .drawer-title{flex:1;min-width:0}
+  #menuCur{margin:0;color:#ffb02e;font-size:13px;font-weight:700}
+  .closebtn{width:40px;height:40px;flex:0 0 40px;border-radius:12px;
+    border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);
+    color:#f5ead9;font-size:17px;cursor:pointer;display:grid;place-items:center}
+  .closebtn:active{transform:scale(.94)}
+  .menuhint{margin:6px 0 10px;color:#b9bce0;font-size:13px}
+  .gridbox{position:relative;flex:1 1 auto;min-height:0;display:flex;margin-bottom:12px}
+  .gridwrap{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    touch-action:pan-y;overscroll-behavior:contain;scrollbar-width:thin;
+    padding:2px 2px 14px} /* 底部留白：滑到底时最后一行不贴边 */
+  .gridwrap .grid{margin-bottom:0}
+  .gridwrap::-webkit-scrollbar{width:4px}
+  .gridwrap::-webkit-scrollbar-thumb{background:rgba(255,207,135,.35);border-radius:99px}
+  /* 渐隐边缘提示可滑：滑到底/回到顶部时对应一侧自动消失 */
+  .gridfade{position:absolute;left:0;right:0;height:38px;pointer-events:none;z-index:1;
+    transition:opacity .25s}
+  .gridfade.bottom{bottom:0;background:linear-gradient(180deg,rgba(24,27,58,0),rgba(24,27,58,.96))}
+  .gridfade.top{top:0;background:linear-gradient(0deg,rgba(24,27,58,0),rgba(24,27,58,.96))}
+  .gridbox.atbottom .gridfade.bottom{opacity:0}
+  .gridbox:not(.scrolled) .gridfade.top{opacity:0}
+  .iconbtn{width:48px;height:48px;flex-basis:48px;border-radius:15px;font-size:20px}
+  /* 底部拇指热区：只放当前阶段的唯一提示 / 选猫手牌 */
+  /* 底部高度全程固定：提示行/选猫卡出现消失绝不改变舞台高度（见脚本 resize 处根因说明） */
+  #bottom{display:flex;flex-direction:column;gap:8px;align-items:center}
+  #hintRow{display:flex;gap:8px;width:100%;align-items:stretch;justify-content:center;height:52px;flex:0 0 52px}
+  #hint{flex:1}
+  /* 提示按钮在顶栏右侧、紧挨选关按钮；显隐由 renderBottom 按阶段控制，
+     顶栏高度固定，出现/消失不改变舞台高度 */
+  #hintBtn{display:none;align-items:center;justify-content:center;gap:6px;
+    min-width:92px;height:48px;flex:0 0 auto;
+    border-radius:999px;border:1px solid rgba(255,207,135,.55);cursor:pointer;
+    background:linear-gradient(180deg,rgba(255,176,46,.28),rgba(243,115,33,.28));
+    color:#ffe9c4;font:900 16px "Noto Sans SC",sans-serif;padding:8px 16px}
+  #hintBtn svg{width:20px;height:20px;flex:0 0 20px}
+  #hintBtn:active{transform:scale(.95)}
+  #hintBtn:disabled{opacity:.42;filter:grayscale(.9);background:rgba(255,255,255,.06);cursor:default}
+  .catcard.hintpick{border-color:#ffb02e;box-shadow:0 0 0 3px rgba(255,176,46,.45),0 0 18px rgba(255,176,46,.55);
+    animation:hintPulse .8s ease-in-out infinite alternate}
+  @keyframes hintPulse{from{transform:scale(1)}to{transform:scale(1.045)}}
+  #hint{text-align:center;font-size:15px;font-weight:700;color:#ffe9c4;min-height:0;height:100%;line-height:1.3;overflow:hidden;
+    display:flex;align-items:center;justify-content:center;padding:8px 20px;border-radius:999px;
+    background:rgba(255,255,255,.07);border:1px solid rgba(255,207,135,.25);transition:opacity .6s}
+  #hint:empty{visibility:hidden}
+  #hint.dim{opacity:.55;font-weight:500;font-size:13.5px}
+  #hint b{color:#ffb02e}
+  #tray{display:none;gap:10px;width:100%;height:98px;flex:0 0 98px}
+  #tray.show{display:flex}
+  /* 选猫关在掀被阶段就预留卡片区高度（灰显占位），卡片激活时舞台不被顶走、猫不位移 */
+  #tray.reserve{display:flex;opacity:.38;filter:grayscale(.6);pointer-events:none}
+  .catcard{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:100%;min-height:0;overflow:hidden;
+    border-radius:18px;border:2px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);
+    color:#f5ead9;cursor:pointer;padding:8px 6px;font:700 15px "Noto Sans SC",sans-serif}
+  .catcard small{font-size:11px;color:#b9bce0;font-weight:500}
+  .catcard svg{width:52px;height:34px;display:block}
+  .catcard.sel{border-color:#f37321;background:rgba(243,115,33,.16)}
+  .catcard:active{transform:scale(.96)}
+  @media (max-width:480px){
+    .sheet{padding:15px 15px 13px}.sheet h1{font-size:30px}
+    #menu .sheet{padding:8px 15px calc(13px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+    .how{gap:6px;margin-bottom:11px}
+  }
+  @media (max-height:640px){#tray{height:64px;flex-basis:64px}.catcard svg{width:36px;height:24px}.catcard small{display:none}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <button id="hintBtn" aria-label="提示：显示一个推荐位置"><svg viewBox="0 0 24 24" fill="none" stroke="#ffb02e" stroke-width="2" stroke-linecap="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.8.7 1 1.5 1 2.5h6c0-1 .2-1.8 1-2.5A6 6 0 0 0 12 3z" fill="rgba(255,176,46,.35)"/></svg><span id="hintBtnTxt">提示</span></button>
+    <button class="iconbtn" id="menuBtn" aria-label="选关" aria-haspopup="dialog">☰</button>
+  </header>
+
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="lvlTag"><span id="lvlTitle">猫钻被子</span></div>
+    <div id="toast"></div>
+
+    <div class="overlay" id="settle">
+      <div class="sheet">
+        <div class="stars" id="stars"></div>
+        <div class="quote" id="quote"></div>
+        <div class="bars">
+          <div class="bar"><span>贴贴取暖</span><div class="track"><div class="fill" id="barFit"></div></div><output id="outFit"></output></div>
+          <div class="bar"><span>猫盖严实</span><div class="track"><div class="fill" id="barCat"></div></div><output id="outCat"></output></div>
+          <div class="bar"><span>露头盖脚</span><div class="track"><div class="fill" id="barPerson"></div></div><output id="outPerson"></output></div>
+          <div class="bar"><span>没弄醒人</span><div class="track"><div class="fill" id="barWake"></div></div><output id="outWake"></output></div>
+        </div>
+        <div class="row">
+          <button class="btn" id="replayBtn">重摆本关</button>
+          <button class="btn primary" id="nextBtn">下一关 →</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div id="bottom"><div id="hintRow"><div id="hint"></div></div><div id="tray"></div></div>
+</div>
+
+<div class="overlay" id="menu" role="dialog" aria-modal="true" aria-label="选关">
+  <div class="sheet" id="menuSheet">
+    <div class="drawer-head" id="drawerHead">
+      <div class="grab" aria-hidden="true"></div>
+      <div class="drawer-title-row">
+        <div class="drawer-title"><h2>选关</h2><p id="menuCur"></p></div>
+        <button class="closebtn" id="menuX" aria-label="关闭选关，保持当前关卡">✕</button>
+      </div>
+      <p class="menuhint">上下滑动挑选，点卡片进关；直接关闭保持当前关卡</p>
+    </div>
+    <div class="gridbox" id="gridBox">
+      <div class="gridwrap" id="gridWrap"><div class="grid" id="levelGrid"></div></div>
+      <div class="gridfade top"></div>
+      <div class="gridfade bottom"></div>
+    </div>
+    <div class="row">
+      <button class="btn" id="soundBtn">♪ 声音开</button>
+      <button class="btn" id="restartBtn">↺ 重开本关</button>
+      <button class="btn primary" id="menuClose">继续玩</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============ 基础 ============ */
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const W=400,H=560;                       // 逻辑坐标
+/* 根因（2026-12-25 iOS 微信真机第4关：猫画在上边、感应区留在下方红圈处）：
+   toast/结算/菜单都是 absolute 覆盖层，不占文档流，本身无辜；真正顶走舞台的是
+   底部选猫卡片与提示按钮——它们出现时 #bottom 变高、#stage 被 flex 压缩变矮，
+   但旧版 view（缩放/偏移）与 canvas 后备尺寸只在 window resize 时重算，页面内部
+   布局变化不触发 window resize。于是绘制被 CSS 纵向压扁上移（越靠床尾偏得越多），
+   命中换算却还用旧 oy/s，感应区留在绘制位置下方。
+   修复三件套：①底部高度固定+选猫关预留卡片区，舞台不被顶走；
+   ②ResizeObserver 盯舞台盒子 + visualViewport/orientationchange，尺寸一变就重算；
+   ③绘制与命中共用 viewFor()，命中每次现取 getBoundingClientRect()，禁止缓存 rect。 */
+let view={s:1,ox:0,oy:0,dpr:1,cssW:0,cssH:0};
+function viewFor(w,h){ // 绘制与命中共用的唯一变换：逻辑坐标 -> 舞台 CSS 像素
+  const s=Math.min(w/W,h/H);
+  return {s,ox:(w-W*s)/2,oy:(h-H*s)/2};
+}
+function resize(){
+  const r=cv.parentElement.getBoundingClientRect();
+  if(r.width<10||r.height<10)return;
+  const dpr=Math.min(devicePixelRatio||1,2.5);
+  if(Math.abs(r.width-view.cssW)<.5&&Math.abs(r.height-view.cssH)<.5&&dpr===view.dpr)return;
+  view={...viewFor(r.width,r.height),dpr,cssW:r.width,cssH:r.height};
+  cv.width=Math.round(r.width*dpr);cv.height=Math.round(r.height*dpr);
+}
+addEventListener('resize',resize);
+addEventListener('orientationchange',()=>setTimeout(resize,60));
+if(window.visualViewport){ // 微信工具栏/横幅伸缩改变可视区时同步
+  visualViewport.addEventListener('resize',resize);
+  visualViewport.addEventListener('scroll',resize);
+}
+if(window.ResizeObserver)new ResizeObserver(resize).observe(cv.parentElement);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const ease=t=>1-Math.pow(1-t,3);
+const dist=(x1,y1,x2,y2)=>Math.hypot(x2-x1,y2-y1);
+function segDist(px,py,a,b){
+  const vx=b[0]-a[0],vy=b[1]-a[1],L2=vx*vx+vy*vy||1;
+  let t=((px-a[0])*vx+(py-a[1])*vy)/L2;t=clamp(t,0,1);
+  return dist(px,py,a[0]+vx*t,a[1]+vy*t);
+}
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function capsule(a,b,w,color){ctx.strokeStyle=color;ctx.lineWidth=w;ctx.lineCap='round';ctx.lineJoin='round';
+  ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();}
+function polyline(pts,w,color){ctx.strokeStyle=color;ctx.lineWidth=w;ctx.lineCap='round';ctx.lineJoin='round';
+  ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)ctx.lineTo(pts[i][0],pts[i][1]);ctx.stroke();}
+
+/* ============ 猫姿势库 ============ */
+const CAT_POSES={
+  curl:{name:'蜷成团',noun:'蜷团猫',trait:'2×2 · 塞缝神器',target:6,
+    cells:[[0,0],[1,0],[0,1],[1,1]],head:[1,0],tail:[1,1]},
+  loaf:{name:'猫面包',noun:'猫面包',trait:'2×3 · 稳重占地',target:8,
+    cells:[[0,0],[1,0],[2,0],[0,1],[1,1],[2,1]],head:[0,0],tail:[2,1]},
+  long:{name:'长条猫',noun:'长条猫',trait:'1×3 · 钻缝贴贴',target:5,
+    cells:[[0,0],[0,1],[0,2]],head:[0,0],tail:[0,2]},
+  ell :{name:'L形猫',noun:'L形猫',trait:'拐弯猫 · 塞角落',target:6,
+    cells:[[0,0],[0,1],[0,2],[1,2]],head:[0,0],tail:[1,2]},
+};
+const CAT_COLORS=[
+  {body:'#f2a24b',dark:'#d97f2e',cream:'#ffe3c2',ear:'#ffb3a0'},   // 橘
+  {body:'#9aa3b8',dark:'#77809a',cream:'#e6eaf4',ear:'#ffc4c4'},   // 灰
+  {body:'#4a4258',dark:'#352e42',cream:'#f2ead9',ear:'#c99bb0'},   // 黑
+  {body:'#f0e2cc',dark:'#d9c39c',cream:'#fffaf0',ear:'#ffb3a0'},   // 奶油
+];
+/* ============ 格子系统：床面 8×12 ============ */
+const GRID={x:64,y:92,cell:34,cols:8,rows:12};
+const cellCenter=(c,r)=>[GRID.x+c*GRID.cell+GRID.cell/2,GRID.y+r*GRID.cell+GRID.cell/2];
+const cellOfPoint=(x,y)=>[clamp(Math.floor((x-GRID.x)/GRID.cell),0,GRID.cols-1),
+                          clamp(Math.floor((y-GRID.y)/GRID.cell),0,GRID.rows-1)];
+function rotateCells(cells,head,tail,rot){
+  let cs=cells.map(c=>c.slice()),hd=head.slice(),tl=tail.slice();
+  for(let i=0;i<rot;i++){
+    const maxY=Math.max(...cs.map(c=>c[1]));
+    cs=cs.map(([x,y])=>[maxY-y,x]);hd=[maxY-hd[1],hd[0]];tl=[maxY-tl[1],tl[0]];
+    const minX=Math.min(...cs.map(c=>c[0])),minY=Math.min(...cs.map(c=>c[1]));
+    cs=cs.map(([x,y])=>[x-minX,y-minY]);hd=[hd[0]-minX,hd[1]-minY];tl=[tl[0]-minX,tl[1]-minY];
+  }
+  return {cells:cs,head:hd,tail:tl,
+    cols:Math.max(...cs.map(c=>c[0]))+1,rows:Math.max(...cs.map(c=>c[1]))+1};
+}
+function shapeOf(cat,rot=cat.rot){
+  const p=CAT_POSES[cat.pose];
+  return rotateCells(p.cells,p.head,p.tail,rot);
+}
+function catCells(cat,col=cat.col,row=cat.row,rot=cat.rot){
+  return shapeOf(cat,rot).cells.map(([x,y])=>[col+x,row+y]);
+}
+function syncCat(cat,instant){
+  const sh=shapeOf(cat);
+  cat.tx=GRID.x+(cat.col+sh.cols/2)*GRID.cell;
+  cat.ty=GRID.y+(cat.row+sh.rows/2)*GRID.cell;
+  if(instant){cat.x=cat.tx;cat.y=cat.ty;}
+}
+/* 人占格：躯体=# 障碍，脸=F / 肚子=B 危险格（可放但弄醒），其余=. */
+function occupancy(pose){
+  const belly=bellyCenter(pose),grid=[];
+  for(let r=0;r<GRID.rows;r++){grid.push([]);
+    for(let c=0;c<GRID.cols;c++){
+      const [x,y]=cellCenter(c,r);let t='.';
+      if(dist(x,y,pose.head[0],pose.head[1])<34)t='F';
+      else if(dist(x,y,belly[0],belly[1])<30)t='B';
+      else if(segDist(x,y,pose.neck,pose.hip)<28)t='#';
+      else{
+        for(const k of['armL','armR'])for(let i=0;i<2;i++)
+          if(segDist(x,y,pose[k][i],pose[k][i+1])<15)t='#';
+        for(const k of['legL','legR'])for(let i=0;i<2;i++)
+          if(segDist(x,y,pose[k][i],pose[k][i+1])<17)t='#';
+      }
+      grid[r].push(t);
+    }}
+  return grid;
+}
+function pushDx(){return (LEVELS[S.level].pose.hip[0]>200?-GRID.cell:GRID.cell)
+  *ease(clamp(S.pushT,0,1));}
+function shiftPose(pose,dx){
+  const p=clonePose(pose);if(!dx)return p;
+  for(const k of['head','neck','hip'])p[k][0]+=dx;
+  for(const k of['armL','armR','legL','legR'])p[k]=p[k].map(q=>[q[0]+dx,q[1]]);
+  return p;
+}
+/* 占格姿势：翻身关随翻身进度在前后姿势间切换（灰/红/贴贴按当前姿势实时更新）；
+   手臂/脚关的活动肢体不进占格，它扫过的区域单独标红（见 dangerCellsFor）。 */
+function occupancyPose(){
+  const lv=LEVELS[S.level];
+  const base=(lv.swing&&lv.swing.kind==='roll')
+    ?mixPose(lv.pose,lv.altPose,clamp(S.flip.t,0,1)):lv.pose;
+  return shiftPose(base,pushDx());
+}
+function currentOccupancy(){return occupancy(occupancyPose());}
+/* 活动红区（固定，开局就标红）：手臂/脚将扫到的格子，或翻身路径+落点格子。
+   纯函数，绘制/命中/校准/提示搜索共用同一套，保证提示位置一定避开红区。 */
+function dangerCellsFor(lv,dx=0){
+  if(!lv.swing)return[];
+  const A=shiftPose(lv.pose,dx),occA=occupancy(A),set=new Set();
+  if(lv.swing.kind==='roll'){
+    const B=shiftPose(lv.altPose,dx),occB=occupancy(B);
+    for(const t of[0,.25,.5,.75,1]){ // 路径中间姿势扫到的格子也算红区
+      const occ=occupancy(mixPose(A,B,t));
+      for(let r=0;r<GRID.rows;r++)for(let c=0;c<GRID.cols;c++)
+        if(occ[r][c]!=='.'&&occA[r][c]==='.')set.add(c+','+r);
+    }
+    for(let r=0;r<GRID.rows;r++)for(let c=0;c<GRID.cols;c++)
+      if(occA[r][c]!=='.'&&occB[r][c]==='.')set.add(c+','+r); // 滚回来时的落点
+  }else{
+    for(const {limb,alt} of lv.swing.limbs){
+      const pts=alt.map(q=>[q[0]+dx,q[1]]),rad=limb.startsWith('leg')?30:27; // 肢体宽度+格子半径，红区要盖住扫过的面
+      for(let r=0;r<GRID.rows;r++)for(let c=0;c<GRID.cols;c++){
+        if(occA[r][c]!=='.')continue;
+        const [x,y]=cellCenter(c,r);
+        for(let i=0;i<2;i++)
+          if(segDist(x,y,pts[i],pts[i+1])<rad){set.add(c+','+r);break;}
+      }
+    }
+  }
+  return[...set].map(k=>k.split(',').map(Number));
+}
+function warningCells(){return dangerCellsFor(LEVELS[S.level],pushDx());}
+/* 本次活动真正会压到的格子：翻身分去/回两个方向，手脚就是整个红区 */
+function hitCellsFor(lv,dir,dx=0){
+  if(!lv.swing)return[];
+  if(lv.swing.kind!=='roll')return dangerCellsFor(lv,dx);
+  const A=shiftPose(lv.pose,dx),B=shiftPose(lv.altPose,dx);
+  const from=dir==='back'?B:A,to=dir==='back'?A:B,occFrom=occupancy(from),set=new Set();
+  for(const t of[.25,.5,.75,1]){
+    const occ=occupancy(mixPose(from,to,t));
+    for(let r=0;r<GRID.rows;r++)for(let c=0;c<GRID.cols;c++)
+      if(occ[r][c]!=='.'&&occFrom[r][c]==='.')set.add(c+','+r);
+  }
+  return[...set].map(k=>k.split(',').map(Number));
+}
+/* 评分姿势：翻身关取翻身前后两个姿势（贴贴取较高、盖被取较严），
+   结算时机不影响满分可达；其余关就是当前姿势。 */
+function scorePoses(lv,dx=0){
+  return (lv.swing&&lv.swing.kind==='roll')
+    ?[shiftPose(lv.pose,dx),shiftPose(lv.altPose,dx)]
+    :[shiftPose(lv.pose,dx)];
+}
+function adjForCells(cells,occ){
+  let adj=0;
+  for(const [x,y] of cells)for(const [dx,dy] of[[1,0],[-1,0],[0,1],[0,-1]]){
+    const nx=x+dx,ny=y+dy;
+    if(nx>=0&&nx<GRID.cols&&ny>=0&&ny<GRID.rows&&occ[ny][nx]!=='.')adj++;
+  }
+  return adj;
+}
+function catScoreFit(cat){ // 与校准同一口径的贴贴分
+  const lv=LEVELS[S.level],cells=catCells(cat);
+  const adj=Math.max(...scorePoses(lv,pushDx()).map(p=>adjForCells(cells,occupancy(p))));
+  return clamp(adj/CAT_POSES[cat.pose].target*100,0,100);
+}
+/* 放置评估：压躯体/重叠不可放；压脸肚子可放但弄醒；贴贴=与人格相邻边数 */
+function placementEval(cat,col=cat.col,row=cat.row,rot=cat.rot){
+  const occ=currentOccupancy(),cells=catCells(cat,col,row,rot);
+  const others=new Set();
+  for(const o of S.cats)if(o!==cat&&o.placed)
+    for(const [x,y] of catCells(o))others.add(x+','+y);
+  let body=0,face=0,belly=0,overlap=0,adj=0;const adjEdges=[];
+  for(const [x,y] of cells){
+    const t=occ[y][x];
+    if(t==='#')body++;else if(t==='F')face++;else if(t==='B')belly++;
+    if(others.has(x+','+y))overlap++;
+    for(const [dx,dy] of[[1,0],[-1,0],[0,1],[0,-1]]){
+      const nx=x+dx,ny=y+dy;
+      if(nx>=0&&nx<GRID.cols&&ny>=0&&ny<GRID.rows&&occ[ny][nx]!=='.'){
+        adj++;adjEdges.push([x,y,dx,dy]);
+      }
+    }
+  }
+  return {cells,body,face,belly,overlap,adj,adjEdges,
+    valid:overlap===0&&(body===0||face+belly>0), // 纯灰格弹回；压到红格可落下但计压人
+    fit:clamp(adj/CAT_POSES[cat.pose].target*100,0,100)};
+}
+function catFit(cat){return placementEval(cat);}
+
+/* ============ 关卡：模块化睡姿 ============ */
+/* head/neck/hip + 四肢折线点，全部绝对坐标；占格由 occupancy() 映射 */
+const LEVELS=[
+ {name:'第1关 · 大字型',sub:'人睡成一个大字，猫表示很满意',mode:'single',
+  pose:{head:[200,104],neck:[200,142],hip:[200,282],
+    armL:[[182,158],[128,132],[88,96]],armR:[[218,158],[272,132],[312,96]],
+    legL:[[186,282],[150,368],[122,448]],legR:[[214,282],[250,368],[278,448]],pj:'#5b7fb8',pjD:'#47669a',hair:'#3a2c22'},
+  cats:[{pose:'curl',color:0,col:3,row:10}],
+  win:'占了大字中间的 C 位，人睡成了床的边框。'},
+ {name:'第2关 · 侧卧 C 型',sub:'人蜷成 C，怀里正好缺一只拐弯猫',mode:'single',
+  pose:{head:[168,104],neck:[176,144],hip:[196,280],
+    armL:[[168,162],[128,196],[150,238]],armR:[[192,160],[238,182],[262,150]],
+    legL:[[188,280],[150,352],[176,430]],legR:[[206,280],[238,344],[214,428]],pj:'#7a9e7e',pjD:'#5f8263',hair:'#22202a'},
+  cats:[{pose:'ell',color:1,col:1,row:9}],
+  win:'塞进 C 型怀里，今晚的梦都是呼噜声。'},
+ {name:'第3关 · 投降趴睡',sub:'双手投降趴着睡，腿边有条暖缝',mode:'single',
+  pose:{head:[214,102],neck:[208,140],hip:[198,278],
+    armL:[[192,156],[150,112],[138,66]],armR:[[224,156],[262,110],[276,64]],
+    legL:[[184,278],[168,366],[158,448]],legR:[[212,278],[232,364],[246,446]],pj:'#b87a5b',pjD:'#9a6247',hair:'#4a3220'},
+  cats:[{pose:'long',color:2,col:4,row:9}],
+  win:'贴着腿睡，双手投降的人一动不敢动。'},
+ {name:'第4关 · 斜躺霸床',sub:'人斜着占满整张床——选哪只猫？',mode:'choose',
+  pose:{head:[146,102],neck:[158,140],hip:[222,286],
+    armL:[[148,158],[104,190],[92,238]],armR:[[176,154],[226,138],[268,158]],
+    legL:[[210,286],[196,374],[210,450]],legR:[[234,284],[272,360],[300,434]],pj:'#8a6bb8',pjD:'#6f549a',hair:'#2c2233'},
+  choices:[{pose:'curl',color:0},{pose:'long',color:1},{pose:'loaf',color:3}],
+  win:'在斜躺的人身边挤出一角，霸床的也得让位。'},
+ {name:'第5关 · 抱膝团',sub:'人抱着膝盖缩成团，旁边有个圆窝——选哪只猫？',mode:'choose',
+  pose:{head:[182,106],neck:[186,146],hip:[190,262],
+    armL:[[172,164],[140,224],[176,272]],armR:[[202,164],[250,204],[284,222]],
+    legL:[[178,262],[138,318],[172,386]],legR:[[202,262],[246,312],[222,384]],pj:'#5ba8a0',pjD:'#47857f',hair:'#1f2a2a'},
+  choices:[{pose:'loaf',color:3},{pose:'curl',color:2},{pose:'long',color:0}],
+  win:'挨着抱膝的人睡下，旁边多了一团暖意。'},
+ {name:'第6关 · 麻花扭扭',sub:'腿扭成麻花，中间有条长缝——选哪只猫？',mode:'choose',
+  pose:{head:[200,104],neck:[200,142],hip:[200,280],
+    armL:[[184,158],[138,176],[112,222]],armR:[[216,158],[262,176],[288,222]],
+    legL:[[186,280],[246,348],[196,440]],legR:[[214,280],[154,348],[204,440]],pj:'#b85b7a',pjD:'#9a4763',hair:'#33202a'},
+  choices:[{pose:'ell',color:1},{pose:'loaf',color:0},{pose:'long',color:3}],
+  win:'在麻花腿的人身边找到位置，睡得严丝合缝。'},
+ {name:'第7关 · 风车大字',sub:'双猫出动！红格是手臂要甩到的地方',mode:'double',
+  pose:{head:[200,104],neck:[200,142],hip:[200,282],
+    armL:[[182,158],[122,150],[84,190]],armR:[[218,158],[278,140],[318,104]],
+    legL:[[186,282],[142,362],[112,444]],legR:[[214,282],[258,362],[288,444]],pj:'#5b7fb8',pjD:'#47669a',hair:'#3a2c22'},
+  cats:[{pose:'curl',color:0,col:2,row:10},{pose:'loaf',color:1,col:4,row:10}],
+  swing:{kind:'arm',limbs:[{limb:'armR',alt:[[218,158],[286,196],[306,252]]}]},
+  win:'避开甩过来的手，把人稳稳封印了。'},
+ {name:'第8关 · 贴边睡',sub:'人被挤到床边，右手还会甩过来——红格别放猫',mode:'double',
+  pose:{head:[118,104],neck:[122,144],hip:[128,282],
+    armL:[[110,160],[76,204],[82,254]],armR:[[138,160],[180,196],[172,248]],
+    legL:[[116,282],[100,368],[96,448]],legR:[[140,282],[162,366],[156,448]],pj:'#7a9e7e',pjD:'#5f8263',hair:'#22202a'},
+  cats:[{pose:'curl',color:3,col:3,row:10},{pose:'long',color:0,col:6,row:9}],
+  swing:{kind:'arm',limbs:[{limb:'armR',alt:[[138,160],[206,178],[238,226]]}]},
+  win:'贴着床边的人睡下，床是猫的，人只是借住的。'},
+ {name:'第9关 · 满床打滚',sub:'斜躺+扭腿+甩手，红格别放猫',mode:'double',
+  pose:{head:[158,100],neck:[168,138],hip:[226,282],
+    armL:[[156,156],[106,140],[76,178]],armR:[[184,152],[238,128],[282,142]],
+    legL:[[214,282],[176,356],[196,444]],legR:[[238,280],[292,340],[276,432]],pj:'#b87a5b',pjD:'#9a6247',hair:'#4a3220'},
+  cats:[{pose:'loaf',color:2,col:0,row:10},{pose:'curl',color:0,col:5,row:10}],
+  swing:{kind:'arm',limbs:[{limb:'armR',alt:[[184,152],[262,186],[292,240]]}]},
+  win:'在满床打滚的人身边安顿下来——这床不错。'},
+ {name:'第10关 · 脚踢被子',sub:'右脚时不时蹬一下，红格子别放猫',mode:'single',
+  pose:{head:[200,104],neck:[200,142],hip:[200,282],
+    armL:[[182,158],[128,176],[104,222]],armR:[[218,158],[272,176],[296,222]],
+    legL:[[186,282],[148,368],[120,448]],legR:[[214,282],[252,368],[282,448]],pj:'#4f8f7b',pjD:'#3c7262',hair:'#2a2118'},
+  cats:[{pose:'curl',color:1,col:2,row:10}],
+  swing:{kind:'leg',idle:5.4,limbs:[{limb:'legR',alt:[[214,282],[288,326],[246,398]]}]},
+  win:'避开乱蹬的右脚，睡得正香。'},
+ {name:'第11关 · 脚横扫',sub:'左腿横扫床尾，往上贴才安全，红格别放猫',mode:'double',
+  pose:{head:[196,104],neck:[196,142],hip:[200,282],
+    armL:[[178,158],[124,140],[92,178]],armR:[[214,158],[268,140],[300,178]],
+    legL:[[186,282],[146,366],[116,446]],legR:[[214,282],[254,366],[284,446]],pj:'#7a5ba8',pjD:'#62478c',hair:'#241a30'},
+  cats:[{pose:'curl',color:0,col:0,row:7},{pose:'long',color:3,col:7,row:6}],
+  swing:{kind:'leg',idle:4.8,limbs:[{limb:'legL',alt:[[186,282],[240,374],[298,428]]}]},
+  win:'躲开横扫过来的腿，贴得严严实实。'},
+ {name:'第12关 · 双脚乱蹬',sub:'两只脚都不老实，红区一律绕开',mode:'double',
+  pose:{head:[200,104],neck:[200,142],hip:[200,282],
+    armL:[[182,158],[126,132],[88,96]],armR:[[218,158],[274,132],[312,96]],
+    legL:[[186,282],[146,368],[118,448]],legR:[[214,282],[254,368],[282,448]],pj:'#b85b5b',pjD:'#9a4747',hair:'#332020'},
+  cats:[{pose:'loaf',color:3,col:3,row:10},{pose:'long',color:1,col:7,row:9}],
+  swing:{kind:'leg',idle:4.2,warn:1.6,limbs:[
+    {limb:'legL',alt:[[186,282],[128,336],[172,400]]},
+    {limb:'legR',alt:[[214,282],[272,336],[228,400]]}]},
+  win:'绕开双脚乱蹬的红区，被子还在，猫也在。'},
+ {name:'第13关 · 平躺翻侧卧',sub:'他会翻到右边去，红区是翻身落点',mode:'single',
+  pose:{head:[200,104],neck:[200,142],hip:[200,282],
+    armL:[[182,158],[136,186],[118,238]],armR:[[218,158],[264,186],[282,238]],
+    legL:[[186,282],[150,368],[124,448]],legR:[[214,282],[250,368],[276,448]],pj:'#5b7fb8',pjD:'#47669a',hair:'#3a2c22'},
+  altPose:{head:[214,104],neck:[222,144],hip:[242,280],
+    armL:[[212,162],[184,206],[206,250]],armR:[[234,160],[272,188],[262,238]],
+    legL:[[232,280],[204,352],[228,430]],legR:[[252,280],[282,344],[258,428]],pj:'#5b7fb8',pjD:'#47669a',hair:'#3a2c22'},
+  cats:[{pose:'curl',color:0,col:0,row:7}],
+  swing:{kind:'roll'},
+  win:'躲开翻身落点，他滚去右边，猫睡得正香。'},
+ {name:'第14关 · 侧卧翻大字',sub:'蜷着的人要摊开，红区是四肢落点，别放猫',mode:'double',
+  pose:{head:[150,104],neck:[158,144],hip:[176,280],
+    armL:[[146,162],[110,198],[132,244]],armR:[[170,160],[214,184],[238,150]],
+    legL:[[166,280],[132,352],[156,430]],legR:[[186,280],[220,344],[198,428]],pj:'#7a9e7e',pjD:'#5f8263',hair:'#22202a'},
+  altPose:{head:[200,104],neck:[200,142],hip:[200,282],
+    armL:[[182,158],[122,132],[84,96]],armR:[[218,158],[278,132],[316,96]],
+    legL:[[186,282],[142,368],[112,448]],legR:[[214,282],[258,368],[288,448]],pj:'#7a9e7e',pjD:'#5f8263',hair:'#22202a'},
+  cats:[{pose:'curl',color:3,col:0,row:7},{pose:'long',color:1,col:7,row:8}],
+  swing:{kind:'roll'},
+  win:'躲开摊开的四肢，到底没被压到。'},
+ {name:'第15关 · 翻身抱枕头',sub:'终极翻身：他抱着枕头滚到左边，红区别放猫',mode:'double',
+  pose:{head:[200,104],neck:[200,142],hip:[200,282],
+    armL:[[182,158],[136,186],[118,238]],armR:[[218,158],[264,186],[282,238]],
+    legL:[[186,282],[150,368],[124,448]],legR:[[214,282],[250,368],[276,448]],pj:'#b87a5b',pjD:'#9a6247',hair:'#4a3220'},
+  altPose:{head:[148,102],neck:[160,140],hip:[196,282],
+    armL:[[148,156],[104,128],[92,92]],armR:[[174,154],[128,176],[104,150]],
+    legL:[[184,282],[142,350],[168,430]],legR:[[208,282],[240,346],[216,430]],pj:'#b87a5b',pjD:'#9a6247',hair:'#4a3220'},
+  cats:[{pose:'loaf',color:2,col:5,row:5},{pose:'curl',color:0,col:6,row:7}],
+  swing:{kind:'roll'},
+  win:'躲开抱枕头翻身的落点，安稳睡下了。'},
+];
+/* ============ 状态 ============ */
+/* 被子固定长度约10行（床面12行）：上沿到下巴/脖子时下沿正好盖脚；
+   再上拖盖住半个头，下沿必然上移露脚——盖头与盖脚只能选一个 */
+const BLANKET_LEN=GRID.cell*10;
+const BLANKET_TOP0=138,BLANKET_BOTTOM=544,BLANKET_FOOT_TOP=508; // 初始被沿(露头盖脚)/床尾延伸区底/折被卷上沿
+/* 床尾延伸区（逻辑 y 502..548）：床框向下延伸出的无格折被区，8×12 网格只在
+   原床面游玩区（y 92..500），猫放不进延伸区。掀开的被子折成一卷躺在这里，
+   与床面被子同宽同花纹连成一体；盖被就上拖这一卷，不再有床外手柄框。 */
+const FOOT_LINE=466; // 被子下沿至少到这里才算盖住脚（脚端区）
+const LONG_MS=240;   // 长按进入拖动（须明显短于微信/iOS 长按菜单的触发时间）
+const PRESS_PROMOTE=34; // 长按计时内手指移动超过约一格=明确要拖，直接进入拖动，不再取消
+/* 盖被拖动（2026-12-25 真机反馈：旧增益 1.75 太丝滑，手还没到以为的位置
+   被子已蒙到头上；且床尾被子与床外手柄是两个没连起来的框）：
+   - 只能从床尾延伸区的折被卷开始上拖，起点在猫身上永远只处理猫（防误触不变）；
+   - 手指位移与被子上沿位移 1:1（屏幕像素）：手指拖多少，被沿在屏幕上走多少；
+   - 接近理想位置（下巴线附近、盖被满分的位置）有磁吸停顿，越过理想线
+     继续上拖只有 COVER_RESIST 的增益，蒙头必须 deliberate 多拖一大段；
+   - 上拖须越过 COVER_ARM_PX 才算盖被，短拖/点按松手弹回不结算。 */
+const COVER_ARM_PX=28;     // 门槛：上拖超过此屏幕距离才算真正开始盖被
+const MAGNET_RANGE_PX=12;  // 磁吸区半径（屏幕 px）：区内被沿被吸向理想位置
+const MAGNET_PULL=.45;     // 磁吸区内增益（<1 形成停顿感，理想点处与手指精确对齐）
+const COVER_RESIST=.32;    // 越过理想线后的阻力增益（蒙头要多拖约 3 倍距离）
+const COVER_MAX_SPEED=1600;// 被沿跟随速度上限（逻辑单位/秒），防甩动跳变、不超前手指
+const S={
+  level:0,phase:'reveal',         // reveal|place|settled（盖被子在 place 内直接拖）
+  cats:[],selected:null,choiceIdx:-1,
+  revealP:0,revealAnim:null,      // 0盖着 1掀开
+  coverTop:BLANKET_FOOT_TOP,coverAnim:null,
+  wakes:0,pushLeft:1,pushT:0,pushAnim:null,
+  startAt:0,elapsed:0,wakeUntil:0,shake:0,
+  flip:{cycleStart:0,state:'idle',t:0,hitDone:false},flipHit:false,swingHits:0,wakeLabel:'',
+  stars:Array(15).fill(0),particles:[],zzz:[],
+  dangerPresses:0,stirUntil:0,sitStart:0,sitUntil:0,hintUsed:false,hintGhosts:[],
+  coldDone:false,coldStart:0,coldUntil:0,
+  drag:null,press:null,sound:true,lastPersonTap:0,roamers:[],
+};
+const $=id=>document.getElementById(id);
+let toastTimer=0;
+function toast(msg,ms=1900){const t=$('toast');t.textContent=msg;t.classList.add('show');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),ms);}
+
+/* ============ 音效（合成，无外部文件） ============ */
+let AC=null,purrGain=null;
+function audio(){
+  if(!S.sound)return null;
+  if(!AC){try{AC=new(window.AudioContext||window.webkitAudioContext)();
+    const o=AC.createOscillator(),g=AC.createGain(),lfo=AC.createOscillator(),lg=AC.createGain();
+    o.type='triangle';o.frequency.value=52;lfo.frequency.value=21;lg.gain.value=0;
+    lfo.connect(lg);lg.connect(g.gain);o.connect(g);g.gain.value=0;g.connect(AC.destination);
+    o.start();lfo.start();purrGain={g,lg};}catch(e){}}
+  if(AC&&AC.state==='suspended')AC.resume();
+  return AC;
+}
+function blip(f0,f1,dur=.16,type='sine',vol=.12){
+  const ac=audio();if(!ac)return;
+  const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;
+  o.type=type;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+dur);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+dur+.02);
+}
+const sfx={
+  whoosh(){blip(300,90,.35,'triangle',.07)},
+  pop(){blip(520,880,.12,'sine',.14)},
+  meow(){blip(720,980,.14,'sawtooth',.045);setTimeout(()=>blip(980,640,.18,'sawtooth',.04),110)},
+  wake(){blip(220,440,.22,'square',.06)},
+  star(i){setTimeout(()=>blip(660+i*220,990+i*220,.25,'sine',.13),i*160)},
+};
+function setPurr(level){ // 0..1
+  if(!purrGain)return;const t=AC.currentTime,v=S.sound?level*.11:0;
+  purrGain.g.gain.setTargetAtTime(v,t,.12);purrGain.lg.gain.setTargetAtTime(v*.8,t,.12);
+}
+
+/* ============ 人体姿态（推送/翻身插值） ============ */
+function clonePose(p){const o={pj:p.pj,pjD:p.pjD,hair:p.hair};
+  for(const k of['head','neck','hip','armL','armR','legL','legR'])
+    o[k]=Array.isArray(p[k][0])?p[k].map(q=>q.slice()):p[k].slice();
+  return o;}
+function pushedPose(base){
+  const p=clonePose(base),dx=(base.hip[0]>200?-GRID.cell:GRID.cell);
+  for(const k of['head','neck','hip'])p[k][0]+=dx;
+  for(const k of['armL','armR','legL','legR'])
+    p[k]=p[k].map(q=>[q[0]+dx,q[1]]);
+  return p;
+}
+function mixPose(a,b,t){
+  const o={pj:a.pj,pjD:a.pjD,hair:a.hair};
+  for(const k of['head','neck','hip'])o[k]=[lerp(a[k][0],b[k][0],t),lerp(a[k][1],b[k][1],t)];
+  for(const k of['armL','armR','legL','legR'])
+    o[k]=a[k].map((q,i)=>[lerp(q[0],b[k][i][0],t),lerp(q[1],b[k][i][1],t)]);
+  return o;
+}
+function currentPose(now){
+  const lv=LEVELS[S.level],dx=pushDx();
+  let p=(lv.swing&&lv.swing.kind==='roll')
+    ?shiftPose(mixPose(lv.pose,lv.altPose,clamp(S.flip.t,0,1)),dx)
+    :shiftPose(lv.pose,dx);
+  if(lv.swing&&lv.swing.limbs&&S.flip.t>0)
+    for(const {limb,alt} of lv.swing.limbs){
+      const a=alt.map(q=>[q[0]+dx,q[1]]);
+      p[limb]=p[limb].map((q,i)=>[lerp(q[0],a[i][0],S.flip.t),lerp(q[1],a[i][1],S.flip.t)]);
+    }
+  if(lv.swing&&(S.flip.state==='warn'||S.flip.state==='warnBack')){ // 预兆：活动部位先抖起来
+    const j=Math.sin(now/45)*3.2;
+    if(lv.swing.kind==='roll'){
+      for(const k of['head','neck','hip'])p[k]=[p[k][0]+j*.6,p[k][1]];
+      for(const k of['armL','armR','legL','legR'])p[k]=p[k].map(q=>[q[0]+j*.6,q[1]]);
+    }else for(const {limb} of lv.swing.limbs){
+      p[limb][1]=[p[limb][1][0]+j,p[limb][1][1]-Math.abs(j)*.5];
+      p[limb][2]=[p[limb][2][0]+j*1.6,p[limb][2][1]-Math.abs(j)];
+    }
+  }
+  return p;
+}
+function bodySegments(p){
+  const segs=[
+    {a:p.neck,b:p.hip,r:35,kind:'torso'},
+    {a:p.head,b:p.head,r:30,kind:'face'},
+  ];
+  for(const k of['armL','armR'])for(let i=0;i<2;i++)segs.push({a:p[k][i],b:p[k][i+1],r:13,kind:'limb'});
+  for(const k of['legL','legR'])for(let i=0;i<2;i++)segs.push({a:p[k][i],b:p[k][i+1],r:17,kind:'limb'});
+  return segs;
+}
+function bellyCenter(p){return [lerp(p.neck[0],p.hip[0],.55),lerp(p.neck[1],p.hip[1],.55)];}
+
+/* ============ 评分（全按格算） ============
+   满分必须真实可达（2026-12-25 逐关验算：旧目标值下第5关最高92.5、
+   第7关91.6、第8关88.8、第9关96.3，满分根本不存在，玩家白试）：
+   每关开局按「安全最优解」校准——不压危险格、不踩翻身预警格、盖被能满分
+   的放法里贴贴最高者为基准，贴贴分按基准归一化。最优放法+理想盖被+
+   零压人=100满分三星；次优放法贴贴低于基准必然<100；压危险格/盖头露脚
+   的扣分与封顶照旧。提示按钮走同一套联合搜索，给的位置+理想盖被=满分。 */
+function blanketScoreFor(cellsList,poseOrList,top){
+  if(Array.isArray(poseOrList)){
+    const rs=poseOrList.map(p=>blanketScoreFor(cellsList,p,top));
+    return rs.reduce((a,b)=>b.score<a.score?b:a);
+  }
+  const pose=poseOrList;
+  const bottom=top+BLANKET_LEN; // 固定长度：上沿上移，下沿跟着上移
+  const covered=([c,r])=>{const y=cellCenter(c,r)[1];return y>=top&&y<=bottom;};
+  // 猫盖严实：被子盖住的猫格比例（猫可以完全盖住）
+  let cov=0,total=0;
+  for(const cells of cellsList)for(const cell of cells){total++;if(covered(cell))cov++;}
+  const catCov=total?cov/total*100:0;
+  // 人露头：被沿在下巴以下满分，盖过下巴往上线性扣，盖到半个头明显扣分
+  const headY=pose.head[1],chin=headY+24,crown=headY-29;
+  const headScore=clamp((top-crown)/(chin-crown),0,1)*100;
+  const headCovered=top<=headY+6;
+  // 盖住脚：双脚实际位置 + 被沿下沿须到达脚端区（盖半头时下沿上移，必露脚）
+  const feetY=[pose.legL[2][1]+6,pose.legR[2][1]+6];
+  const feetCovered=feetY.filter(y=>y>=top&&y<=bottom).length;
+  const footZone=clamp((bottom-(FOOT_LINE-24))/24,0,1)*100;
+  const feetScore=Math.min(feetCovered/2*100,footZone);
+  const feetExposed=feetCovered<2||bottom<FOOT_LINE;
+  const personScore=headScore*.5+feetScore*.5;
+  let score=catCov*.6+personScore*.4;
+  if(headCovered)score=Math.min(score,52);
+  if(feetExposed)score=Math.min(score,62);
+  return {score:clamp(score,0,100),catCov,personScore,headCovered,feetExposed,bottom};
+}
+function blanketScore(top){
+  return blanketScoreFor(S.cats.map(c=>catCells(c)),
+    scorePoses(LEVELS[S.level],pushDx()),top);
+}
+/* 盖被满分（猫全盖+露头+盖脚）的被沿区间；lo>hi 表示此放法盖被不可能满分 */
+function blanketFullRange(cellsList,poseOrList){
+  const poses=Array.isArray(poseOrList)?poseOrList:[poseOrList];
+  let minC=1e9,maxC=-1e9;
+  for(const cells of cellsList)for(const [c,r] of cells){
+    const y=cellCenter(c,r)[1];minC=Math.min(minC,y);maxC=Math.max(maxC,y);}
+  let lo=Math.max(FOOT_LINE-BLANKET_LEN,maxC-BLANKET_LEN),hi=minC;
+  for(const pose of poses){ // 翻身关：翻身前后都露头盖脚才算满分区间
+    const feetY=[pose.legL[2][1]+6,pose.legR[2][1]+6];
+    lo=Math.max(lo,pose.head[1]+24,Math.max(...feetY)-BLANKET_LEN);
+    hi=Math.min(hi,Math.min(...feetY));
+  }
+  return {lo,hi,feasible:lo<=hi};
+}
+/* 理想盖被位置（磁吸停顿点）：必须落在盖被满分区内部并留边距。
+   旧版取满分区里最接近下巴线的点，第8关满分区下界 lo=143（长条猫尾巴在
+   最底行，被沿高于143猫尾就露出来），磁吸点正好压在 lo 上：手指在磁吸区
+   里多拖 3px，猫盖严实就从100掉到85.7，提示牌还写着「就是这里·松手」。
+   现在磁吸点距满分区两端至少留 9 个逻辑单位，磁吸区（±12 屏幕px，
+   被沿偏移约±6）内任意位置松手都还是满分。 */
+function idealBlanketTop(cellsList,poseOrList){
+  const poses=Array.isArray(poseOrList)?poseOrList:[poseOrList];
+  const chin=Math.max(...poses.map(p=>p.head[1]+24)),pose=poses;
+  const range=blanketFullRange(cellsList,pose);
+  if(range.feasible){
+    const margin=Math.min(9,(range.hi-range.lo)/2);
+    const top=clamp(chin+14,range.lo+margin,range.hi-margin);
+    return {top,score:blanketScoreFor(cellsList,pose,top).score,
+            d:Math.abs(top-(chin+4))};
+  }
+  let best=null;
+  for(let top=64;top<=340;top++){
+    const sc=blanketScoreFor(cellsList,pose,top).score;
+    const d=Math.abs(top-(chin+4));
+    if(!best||sc>best.score+.001||(Math.abs(sc-best.score)<=.001&&d<best.d))
+      best={top,score:sc,d};
+  }
+  return best;
+}
+/* 安全放法枚举：不压躯体/脸/肚子（allowWarn 时可踩翻身预警格） */
+function safePlacements(poseName,occ,warn,blocked,allowWarn,adjOccs){
+  const out=[],fake={pose:poseName,rot:0};
+  for(let rot=0;rot<4;rot++){
+    const sh=shapeOf(fake,rot);
+    for(let col=0;col+sh.cols<=GRID.cols;col++)
+      for(let row=0;row+sh.rows<=GRID.rows;row++){
+        const cells=sh.cells.map(([x,y])=>[col+x,row+y]);
+        let bad=false,warnHit=false;
+        for(const [x,y] of cells){
+          if(occ[y][x]!=='.'||blocked.has(x+','+y))bad=true;
+          if(warn.has(x+','+y))warnHit=true;
+        }
+        const adj=Math.max(...(adjOccs||[occ]).map(o=>adjForCells(cells,o)));
+        if(bad||(warnHit&&!allowWarn))continue;
+        out.push({pose:poseName,col,row,rot,cells,adj,warnHit,
+          fit:clamp(adj/CAT_POSES[poseName].target*100,0,100)});
+      }
+  }
+  return out;
+}
+/* 联合搜索最优补全：fixed=已摆好的猫，alternatives=待摆猫的备选组合
+   （选猫关每只候选猫一组；单/双猫关只有一组）。目标依次为：
+   盖被能满分 > 贴贴均分最高 > 贴边总数最高 > 理想被沿最接近下巴线。 */
+function bestCompletion(lv,fixed,alternatives,allowWarn,dx=0){
+  const poses=scorePoses(lv,dx),pose=poses;
+  const occ=occupancy(poses[0]),adjOccs=poses.map(p=>occupancy(p));
+  const warn=new Set(dangerCellsFor(lv,dx).map(([c,r])=>c+','+r));
+  const blocked=new Set();
+  for(const f of fixed)for(const [x,y] of f.cells)blocked.add(x+','+y);
+  const chin=Math.max(...poses.map(p=>p.head[1]+24));
+  let best=null;
+  const consider=(proposed)=>{
+    const all=fixed.concat(proposed);
+    const fitAvg=all.reduce((s,p)=>s+p.fit,0)/all.length;
+    const adjSum=all.reduce((s,p)=>s+p.adj,0);
+    const range=blanketFullRange(all.map(p=>p.cells),pose);
+    const chinDist=range.feasible
+      ?(chin+4<range.lo?range.lo-(chin+4):chin+4>range.hi?chin+4-range.hi:0):999;
+    const key=[range.feasible?1:0,fitAvg,adjSum,-chinDist];
+    let better=!best;
+    if(best)for(let i=0;i<key.length;i++){ // 字典序比较
+      if(key[i]>best.key[i]+1e-9){better=true;break;}
+      if(key[i]<best.key[i]-1e-9){better=false;break;}
+    }
+    if(better)best={key,proposed,fitAvg,adjSum,feasible:range.feasible,
+      cellsList:all.map(p=>p.cells)};
+  };
+  for(const alt of alternatives){
+    if(alt.length===1){
+      for(const p of safePlacements(alt[0].pose,occ,warn,blocked,allowWarn,adjOccs))
+        consider([Object.assign({},p,{cat:alt[0].cat||null,color:alt[0].color,choiceIdx:alt[0].choiceIdx})]);
+    }else if(alt.length===2){
+      const A=safePlacements(alt[0].pose,occ,warn,blocked,allowWarn,adjOccs);
+      const B=safePlacements(alt[1].pose,occ,warn,blocked,allowWarn,adjOccs);
+      for(const a of A){
+        const setA=new Set(a.cells.map(c=>c[0]+','+c[1]));
+        for(const b of B){
+          if(b.cells.some(c=>setA.has(c[0]+','+c[1])))continue;
+          consider([Object.assign({},a,{cat:alt[0].cat||null,color:alt[0].color,choiceIdx:alt[0].choiceIdx}),
+                    Object.assign({},b,{cat:alt[1].cat||null,color:alt[1].color,choiceIdx:alt[1].choiceIdx})]);
+        }
+      }
+    }
+  }
+  return best;
+}
+/* 每关校准基准：安全最优解的贴贴均分与盖被最高分（理论最高总分恒为100）。
+   贴贴满分线 fitBase：原始目标能达到的关（bestFit=100）保持严格；
+   靠校准才满分的关（5/7/8/9，最优原始分<100）放宽一条贴边——这类关的
+   最优往往是唯一格子（如第8关卷猫必须 col3,row5 adj3 + 长条猫必须塞进
+   腿缝 col1,row9 adj5，基准与真实最优同为75，计数口径无误），差一格
+   贴贴就从100掉到88.9，玩家试几次都满不了。差一条贴边也算贴满，
+   次优放法（第8关66.7）同样100，再差才开始扣。 */
+const calibCache=[];
+function levelCalib(i){
+  if(calibCache[i])return calibCache[i];
+  const lv=LEVELS[i];
+  const alternatives=lv.mode==='choose'
+    ?lv.choices.map((ch,ci)=>[{pose:ch.pose,choiceIdx:ci}])
+    :[lv.cats.map(c=>({pose:c.pose}))];
+  const best=bestCompletion(lv,[],alternatives,false,0);
+  let fitBase=best?best.fitAvg:100;
+  if(best&&best.fitAvg<100&&best.proposed.length){
+    const step=Math.min(...best.proposed.map(p=>100/CAT_POSES[p.pose].target))
+               /best.proposed.length; // 一只猫少一条贴边，均分掉多少
+    fitBase=Math.max(1,best.fitAvg-step);
+  }
+  const calib={bestFit:best?best.fitAvg:100,fitBase,
+    bestBlanket:best?(best.feasible?100:idealBlanketTop(best.cellsList,scorePoses(lv,0)).score):100,
+    combo:best?best.proposed:null};
+  calibCache[i]=calib;
+  return calib;
+}
+function liveWarmth(){
+  const placed=S.cats.filter(c=>c.placed||(c===S.selected&&S.drag));
+  if(!placed.length)return 0;
+  const raw=placed.reduce((s,c)=>s+catScoreFit(c),0)/placed.length;
+  return clamp(raw/levelCalib(S.level).fitBase*100,0,100);
+}
+function computeScore(){
+  const evs=S.cats.map(c=>catFit(c));
+  const calib=levelCalib(S.level);
+  const fitRaw=S.cats.reduce((s,c)=>s+catScoreFit(c),0)/Math.max(1,S.cats.length);
+  const fit=clamp(fitRaw/calib.fitBase*100,0,100); // 按本关安全最优解归一化
+  const face=evs.reduce((s,e)=>s+e.face,0),belly=evs.reduce((s,e)=>s+e.belly,0);
+  const bl=blanketScore(S.coverTop);
+  const blNorm=clamp(bl.score/Math.max(1,calib.bestBlanket)*100,0,100);
+  // 压危险格：第一次摆就扣（没弄醒项-30），第二次醒了扣更多并封顶一星；移走不消除
+  const pressPenalty=S.dangerPresses===1?30:S.dangerPresses>=2?70+(S.dangerPresses-2)*15:0;
+  const swingPenalty=S.swingHits?60+(S.swingHits-1)*40:0; // 猫被打飞+人惊醒：没弄醒项重扣
+  const wakeScore=clamp(100-pressPenalty-swingPenalty,0,100);
+  let total=fit*.45+blNorm*.35+wakeScore*.20;
+  if(S.dangerPresses>=2||S.swingHits>=2)total=Math.min(total,59); // 反复惊醒封顶一星
+  else if(S.swingHits===1)total=Math.min(total,69);               // 被打飞一次封顶两星
+  const stars=total>=84?3:total>=64?2:total>=44?1:0;
+  return {fit,bl,wakeScore,total,stars,face,belly};
+}
+
+/* ============ 关卡流程 ============ */
+function loadLevel(i){
+  S.level=i;const lv=LEVELS[i];
+  S.phase='reveal';S.revealP=0;S.revealAnim=null;
+  S.coverTop=BLANKET_FOOT_TOP;S.coverAnim=null;
+  S.wakes=0;S.pushLeft=1;S.pushT=0;S.pushAnim=null;S.choiceIdx=-1;S.selected=null;
+  S.elapsed=0;S.startAt=0;S.wakeUntil=0;S.particles=[];S.drag=null;
+  if(S.press){clearTimeout(S.press.timer);S.press=null;}
+  S.flip={cycleStart:0,state:'idle',t:0,hitDone:false};S.flipHit=false;S.swingHits=0;S.wakeLabel='';
+  S.dangerPresses=0;S.stirUntil=0;S.sitStart=0;S.sitUntil=0;S.hintUsed=false;S.hintGhosts=[];
+  S.coldDone=false;S.coldStart=0;S.coldUntil=0;
+  S.cats=(lv.cats||[]).map(c=>({...c,rot:0,placed:false,vx:0,vy:0,x:0,y:0,tx:0,ty:0,fly:null,homeCol:c.col,homeRow:c.row}));
+  S.cats.forEach(c=>syncCat(c,true));
+  initRoamers(); // 掀被前猫在被窝里窜（纯演出）；人/红区完全不透
+  levelCalib(i); // 预热本关校准缓存，拖动/结算时不再现算
+  $('lvlTitle').textContent=lv.name;
+  $('settle').classList.remove('show');resetMenu();
+  renderBottom();syncHud();
+}
+function setPhase(ph){
+  S.phase=ph;renderBottom();
+  if(ph==='place'){S.startAt=performance.now()-S.elapsed*1000;
+    S.flip.cycleStart=performance.now();
+    const lv=LEVELS[S.level];
+    if(S.level===0)setTimeout(()=>{if(S.phase==='place')toast('灰格放不下 · 红格压了会吵醒他',2400);},350);
+    else setTimeout(()=>{if(S.phase==='place')toast(lv.sub,2800);},350); // 场景提示掀开后才出现，掀被前不剧透动作
+  }
+}
+function allPlaced(){return S.cats.length>0&&S.cats.every(c=>c.placed);}
+
+function catCardSVG(ch){
+  const c=CAT_COLORS[ch.color],p=ch.pose;
+  const body=p==='long'?`<rect x="4" y="13" width="44" height="15" rx="7.5" fill="${c.body}"/><circle cx="12" cy="17" r="8" fill="${c.body}"/>`
+    :p==='curl'?`<circle cx="26" cy="19" r="14" fill="${c.body}"/><circle cx="35" cy="13" r="8" fill="${c.body}"/>`
+    :p==='ell'?`<rect x="14" y="3" width="15" height="30" rx="7" fill="${c.body}"/><rect x="14" y="19" width="30" height="14" rx="7" fill="${c.body}"/><circle cx="21" cy="10" r="8" fill="${c.body}"/>`
+    :`<rect x="8" y="12" width="38" height="19" rx="9" fill="${c.body}"/><circle cx="15" cy="16" r="8.5" fill="${c.body}"/>`;
+  const ears=p==='long'?`<path d="M6 11l2-6 4 5zM14 9l4-5 2 6z" fill="${c.body}"/>`
+    :p==='curl'?`<path d="M29 7l1-6 5 4zM38 6l4-4 1 6z" fill="${c.body}"/>`
+    :p==='ell'?`<path d="M14 5l1-4 4 3zM24 4l4-3 1 5z" fill="${c.body}"/>`
+    :`<path d="M8 10l1-6 5 4zM17 8l4-5 2 6z" fill="${c.body}"/>`;
+  return `<svg viewBox="0 0 52 36">${body}${ears}</svg>`;
+}
+function renderBottom(){
+  if(S.drag&&(S.drag.type==='cover'||S.drag.type==='reveal'))return; // 拖被子中不重排底部
+  const lv=LEVELS[S.level],hint=$('hint'),tray=$('tray');
+  hint.classList.remove('dim');
+  /* 底部只剩一行提示（高度固定、舞台不跳）：掀被/盖被的操作都在床上完成——
+     按住被子下滑掀开、上拖床尾延伸区的折被卷盖好，这里只做文字指引。 */
+  if(S.phase==='reveal')hint.innerHTML='按住<b>被子</b>往下滑，掀开它';
+  else if(S.phase==='place'&&lv.mode==='choose'&&!S.cats.length)hint.textContent='选一只猫陪他睡';
+  else if(S.phase==='place'&&!allPlaced()){
+    if(S.level===0)hint.innerHTML='点按猫<b>旋转</b> · 按住<b>拖动</b>贴紧人';
+    else{hint.textContent='按住拖猫贴紧人 · 点按旋转';hint.classList.add('dim');}
+  }
+  else if(S.phase==='place'&&allPlaced())
+    hint.innerHTML='上拖床尾的<b>被子卷</b>，盖到下巴就停';
+  else hint.textContent='';
+  // 提示按钮（顶栏右侧）整个摆放阶段都在：两只都放完才想起用提示，也能照幽灵调整
+  const hb=$('hintBtn'),showHint=S.phase==='place';
+  hb.style.display=showHint?'flex':'none';
+  hb.disabled=S.hintUsed;
+  $('hintBtnTxt').textContent=S.hintUsed?'已用':'提示';
+  if(lv.mode==='choose'){
+    // 掀被阶段预留卡片区高度（不可见不可点），卡片弹出时舞台高度不变、猫不位移；
+    // 结算阶段保留卡片占位，同样不让舞台跳动（chooseCat 已按阶段拦截误点）
+    tray.className=S.phase==='reveal'?'reserve':'show';
+    if(S.phase!=='settled'){
+      tray.innerHTML=lv.choices.map((ch,i)=>
+        `<button class="catcard ${i===S.choiceIdx?'sel':''} ${S.hintGhosts.some(g=>g.choiceIdx===i)&&!S.cats.length?'hintpick':''}" data-choice="${i}">${catCardSVG(ch)}${CAT_POSES[ch.pose].name}<small>${CAT_POSES[ch.pose].trait}</small></button>`).join('');
+      tray.querySelectorAll('[data-choice]').forEach(el=>el.onclick=()=>chooseCat(+el.dataset.choice));
+    }
+  }else{tray.className='';tray.innerHTML='';}
+}
+const SPAWN={curl:[3,10],loaf:[2,10],long:[4,9],ell:[1,9]};
+function chooseCat(i){
+  if(S.phase!=='place')return; // 掀被/结算阶段卡片只是占位，不响应
+  const lv=LEVELS[S.level],ch=lv.choices[i];
+  S.choiceIdx=i;audio();sfx.pop();
+  const [col,row]=SPAWN[ch.pose];
+  S.cats=[{pose:ch.pose,color:ch.color,col,row,rot:0,
+           placed:false,vx:0,vy:0,x:0,y:0,tx:0,ty:0,fly:null,homeCol:col,homeRow:row}];
+  const shadow=S.roamers.find(r=>!r.cat&&r.frozen);
+  if(shadow){ // 通用猫影定格的位置：选定的猫现身炸毛，位置不合法则抖完毛滑回待放位
+    const cat=S.cats[0],sh=shapeOf(cat);
+    cat.col=clamp(Math.round((shadow.x-GRID.x)/GRID.cell-sh.cols/2),0,GRID.cols-sh.cols);
+    cat.row=clamp(Math.round((shadow.y-GRID.y)/GRID.cell-sh.rows/2),0,GRID.rows-sh.rows);
+    cat.x=cat.tx=shadow.x;cat.y=cat.ty=shadow.y;cat.exposed=true;
+    cat.floofUntil=performance.now()+800;cat.pendingHome=!catLegalStay(cat);
+    S.roamers=[];
+  }else syncCat(S.cats[0],true);
+  S.selected=S.cats[0];
+  // 选了推荐猫：幽灵位置保留引导放置；选了别的：幽灵消失（提示已消耗）
+  S.hintGhosts=S.hintGhosts.filter(g=>g.choiceIdx===i);
+  for(const g of S.hintGhosts){g.cat=S.cats[0];g.until=Infinity;}
+  renderBottom();
+}
+function syncHud(){renderBottom();} // 指标游玩时隐藏，只在结算出现
+/* ============ 绘制 ============ */
+function drawBed(now){
+  // 地板与地毯
+  ctx.fillStyle='#1a1e42';ctx.fillRect(0,0,W,H);
+  const glow=ctx.createRadialGradient(52,40,10,52,40,330);
+  glow.addColorStop(0,'rgba(255,190,110,.34)');glow.addColorStop(1,'rgba(255,190,110,0)');
+  ctx.fillStyle=glow;ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#232857';rr(14,12,372,540,30);ctx.fill();
+  // 台灯
+  ctx.fillStyle='rgba(255,205,130,.16)';ctx.beginPath();ctx.arc(40,42,30,0,7);ctx.fill();
+  ctx.fillStyle='#ffcf87';ctx.beginPath();ctx.moveTo(26,52);ctx.lineTo(54,52);ctx.lineTo(47,28);ctx.lineTo(33,28);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#8a5a1e';ctx.fillRect(38,52,4,12);
+  /* 床架拉长：向下延伸出床尾折被区（y 502..548），靠压缩上下留白实现，
+     网格格子比例与舞台总高度不变。折起的被子卷就躺在延伸区里（见 drawBlanket）。 */
+  ctx.fillStyle='rgba(0,0,0,.35)';rr(38,32,332,528,26);ctx.fill();
+  ctx.fillStyle='#7a4b2a';rr(34,24,332,528,26);ctx.fill();
+  ctx.fillStyle='#8f5a33';rr(34,24,332,54,26);ctx.fill();           // 床头板
+  ctx.fillStyle='#6d4023';rr(34,66,332,10,5);ctx.fill();
+  /* 床单与格子单一坐标源：床单内区矩形 = 8×12 网格区域（GRID），
+     格宽=内区宽/8、格高=内区高/12；底纹按格绘制，与格线严格重合不漂移 */
+  const hem=12,sx=GRID.x-hem,sy=GRID.y-hem,
+        sw=GRID.cols*GRID.cell+hem*2,sh=GRID.rows*GRID.cell+hem*2;
+  ctx.fillStyle='#e9d9bc';rr(sx,sy,sw,sh,18);ctx.fill();          // 床单外沿（包边）
+  ctx.fillStyle='#f3e7d3';ctx.fillRect(GRID.x,GRID.y,GRID.cols*GRID.cell,GRID.rows*GRID.cell);
+  for(let r=0;r<GRID.rows;r++)for(let c=0;c<GRID.cols;c++)       // 按格底纹，与格线同源
+    if((c+r)%2===0){ctx.fillStyle='rgba(214,188,146,.20)';
+      ctx.fillRect(GRID.x+c*GRID.cell,GRID.y+r*GRID.cell,GRID.cell,GRID.cell);}
+  ctx.strokeStyle='rgba(190,160,120,.55)';ctx.lineWidth=1.6;     // 内区边缘=网格外框
+  ctx.strokeRect(GRID.x,GRID.y,GRID.cols*GRID.cell,GRID.rows*GRID.cell);
+  ctx.strokeStyle='rgba(190,160,120,.4)';ctx.lineWidth=1.4;      // 包边缝线
+  ctx.setLineDash([5,4]);rr(sx+5,sy+5,sw-10,sh-10,14);ctx.stroke();ctx.setLineDash([]);
+  /* 床尾延伸区：无格的折被凹槽（床框木质，与床面连成一体）。
+     网格到 y=500 为止，凹槽在 y 502..548，猫放不进来；被子卷躺在凹槽里，
+     盖被上拖后凹槽露出，像被子从床尾被拉走了一样。 */
+  ctx.fillStyle='#65401f';rr(44,502,312,46,16);ctx.fill();
+  ctx.fillStyle='#59371b';rr(52,508,296,36,12);ctx.fill();        // 凹槽（与被子卷同宽）
+  ctx.strokeStyle='rgba(255,205,150,.28)';ctx.lineWidth=2;        // 凹槽上沿高光
+  ctx.beginPath();ctx.moveTo(60,509);ctx.lineTo(340,509);ctx.stroke();
+  ctx.strokeStyle='rgba(0,0,0,.30)';                              // 凹槽下沿阴影
+  ctx.beginPath();ctx.moveTo(60,543);ctx.lineTo(340,543);ctx.stroke();
+  // 枕头（横向对齐网格列：占中间6列）
+  const px=GRID.x+GRID.cell,pw=GRID.cell*6;
+  ctx.fillStyle='rgba(0,0,0,.12)';rr(px+4,GRID.y, pw,62,20);ctx.fill();
+  ctx.fillStyle='#fff6e6';rr(px,GRID.y-6,pw,62,20);ctx.fill();
+  ctx.strokeStyle='#e5d3ae';ctx.lineWidth=3;rr(px+8,GRID.y+1,pw-16,48,15);ctx.stroke();
+}
+function drawGrid(now){
+  const dragging=S.drag&&S.drag.type==='cat';
+  const x0=GRID.x,y0=GRID.y,w=GRID.cols*GRID.cell,h=GRID.rows*GRID.cell;
+  ctx.save();ctx.beginPath();ctx.rect(x0,y0,w,h);ctx.clip(); // 与床单内区矩形完全一致
+  if(S.phase==='place'){ // 掀被后常显：躯体灰格（不可放）、头/肚子红格（危险）；拖猫时更明显
+    const occ=currentOccupancy(),pulse=.5+.5*Math.sin(now/240);
+    for(let r=0;r<GRID.rows;r++)for(let c=0;c<GRID.cols;c++){
+      const t=occ[r][c];if(t==='.')continue;
+      ctx.fillStyle=t==='#'
+        ?`rgba(105,108,122,${dragging?.36:.20})`
+        :`rgba(226,40,60,${(dragging?.34:.24)+pulse*.12})`;
+      ctx.fillRect(x0+c*GRID.cell,y0+r*GRID.cell,GRID.cell,GRID.cell);
+    }
+  }
+  ctx.strokeStyle=dragging?'rgba(180,120,70,.55)':'rgba(190,160,120,.20)';
+  ctx.lineWidth=dragging?1.6:1.2;
+  ctx.beginPath();
+  for(let c=1;c<GRID.cols;c++){ctx.moveTo(x0+c*GRID.cell,y0);ctx.lineTo(x0+c*GRID.cell,y0+h);}
+  for(let r=1;r<GRID.rows;r++){ctx.moveTo(x0,y0+r*GRID.cell);ctx.lineTo(x0+w,y0+r*GRID.cell);}
+  ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle=dragging?'rgba(180,120,70,.6)':'rgba(190,160,120,.28)';
+  ctx.lineWidth=1.6;ctx.strokeRect(x0,y0,w,h);
+}
+function drawCellOverlay(now){
+  if(S.phase!=='place')return;
+  const dragging=S.drag&&S.drag.type==='cat',occ=currentOccupancy();
+  const pulse=.5+.5*Math.sin(now/240);
+  ctx.save();ctx.beginPath();ctx.rect(GRID.x,GRID.y,GRID.cols*GRID.cell,GRID.rows*GRID.cell);ctx.clip();
+  for(let r=0;r<GRID.rows;r++)for(let c=0;c<GRID.cols;c++){
+    const t=occ[r][c];if(t==='.')continue;
+    const x=GRID.x+c*GRID.cell,y=GRID.y+r*GRID.cell;
+    if(t==='#'){ // 灰格：半透明灰+斜纹，压在人身子上也看得出不可放
+      ctx.fillStyle=`rgba(118,120,134,${dragging?.26:.15})`;ctx.fillRect(x,y,GRID.cell,GRID.cell);
+      ctx.strokeStyle=`rgba(62,64,78,${dragging?.55:.38})`;ctx.lineWidth=2;
+      ctx.beginPath();
+      for(let d=-GRID.cell;d<GRID.cell;d+=11){ctx.moveTo(x+d,y+GRID.cell);ctx.lineTo(x+d+GRID.cell,y);}
+      ctx.save();ctx.beginPath();ctx.rect(x,y,GRID.cell,GRID.cell);ctx.clip();ctx.stroke();ctx.restore();
+    }else{ // 红格：红色半透明脉动+虚线框
+      ctx.fillStyle=`rgba(226,40,60,${.16+pulse*.14+(dragging?.08:0)})`;ctx.fillRect(x,y,GRID.cell,GRID.cell);
+      ctx.strokeStyle=`rgba(224,40,60,${.55+pulse*.4})`;ctx.lineWidth=2;ctx.setLineDash([5,4]);
+      rr(x+2,y+2,GRID.cell-4,GRID.cell-4,7);ctx.stroke();ctx.setLineDash([]);
+    }
+  }
+  ctx.restore();
+  // 头/肚子危险圈（格子之外再圈一层，一眼认出）
+  const pose=occupancyPose(),belly=bellyCenter(pose);
+  for(const [cx,cy,rad] of[[pose.head[0],pose.head[1],36],[belly[0],belly[1],32]]){
+    ctx.strokeStyle=`rgba(224,40,60,${.45+pulse*.45})`;ctx.lineWidth=2.6;ctx.setLineDash([7,6]);
+    ctx.beginPath();ctx.arc(cx,cy,rad+pulse*2.5,0,7);ctx.stroke();ctx.setLineDash([]);
+  }
+}
+function drawGhost(now){
+  if(S.phase!=='place'||!S.hintGhosts.length)return;
+  const pulse=.5+.5*Math.sin(now/260);
+  for(const g of S.hintGhosts){
+    const remain=g.until-now;if(remain<=0)continue;
+    const fade=clamp(remain/900,0,1);
+    const sh=shapeOf(g,g.rot),cells=sh.cells.map(([x,y])=>[g.col+x,g.row+y]);
+    ctx.save();ctx.globalAlpha=fade;
+    ctx.lineJoin='round';
+    outlinePath(cells,GRID.x,GRID.y,GRID.cell);
+    ctx.fillStyle=`rgba(255,176,46,${.20+pulse*.16})`;ctx.fill();
+    ctx.strokeStyle=`rgba(255,150,30,${.75+pulse*.25})`;ctx.lineWidth=3.5;
+    ctx.setLineDash([9,6]);ctx.stroke();ctx.setLineDash([]);
+    const ghostCat={pose:g.pose,color:g.color,col:g.col,row:g.row,rot:g.rot,x:0,y:0,tx:0,ty:0};
+    syncCat(ghostCat,true);
+    ctx.globalAlpha=fade*.52;drawCatShape(ghostCat,now);
+    ctx.restore();
+  }
+}
+/* 活动红区：掀开被子后才出现（掀被前被子安静盖好，不透红区/标签/动作），
+   整个摆放阶段常显脉动，不等临近才变色；轨迹虚线+标签说明哪儿会动。 */
+function drawWarning(now){
+  const lv=LEVELS[S.level];
+  if(!lv.swing)return;
+  if(S.phase!=='place')return;
+  const occ=currentOccupancy();
+  const cells=warningCells().filter(([c,r])=>occ[r][c]==='.');
+  if(!cells.length)return;
+  const alarming=S.flip.state==='warn'||S.flip.state==='warnBack'
+    ||S.flip.state==='swing'||S.flip.state==='swingBack';
+  const pulse=.5+.5*Math.sin(now/(alarming?95:260));
+  for(const [c,r] of cells){
+    const x=GRID.x+c*GRID.cell,y=GRID.y+r*GRID.cell;
+    ctx.fillStyle=`rgba(226,40,60,${.28+pulse*.24+(alarming?.14:0)})`;
+    rr(x+2,y+2,GRID.cell-4,GRID.cell-4,8);ctx.fill();
+    ctx.strokeStyle=`rgba(224,40,60,${.55+pulse*.45})`;ctx.lineWidth=2.4;
+    ctx.setLineDash([5,4]);rr(x+2,y+2,GRID.cell-4,GRID.cell-4,8);ctx.stroke();ctx.setLineDash([]);
+  }
+  // 轨迹：活动肢体末端 -> 红区落点；翻身画身体中心滚动弧线
+  const dx=pushDx(),pose=currentPose(now);
+  ctx.save();
+  ctx.strokeStyle=`rgba(224,40,60,${.5+pulse*.5})`;ctx.lineWidth=3;ctx.lineCap='round';
+  ctx.setLineDash([2,7]);
+  const arrow=(x1,y1,x2,y2)=>{
+    ctx.strokeStyle='rgba(255,235,235,.5)';ctx.lineWidth=5; // 白色衬底，橙被子上也看得清
+    ctx.beginPath();ctx.moveTo(x1,y1);
+    ctx.quadraticCurveTo((x1+x2)/2,(y1+y2)/2-26,x2,y2);ctx.stroke();
+    ctx.strokeStyle=`rgba(224,40,60,${.5+pulse*.5})`;ctx.lineWidth=3;
+    ctx.beginPath();ctx.moveTo(x1,y1);
+    ctx.quadraticCurveTo((x1+x2)/2,(y1+y2)/2-26,x2,y2);ctx.stroke();
+    const a=Math.atan2(y2-((y1+y2)/2-26),x2-(x1+x2)/2);
+    ctx.setLineDash([]);ctx.fillStyle=`rgba(224,40,60,${.65+pulse*.35})`;
+    ctx.beginPath();ctx.moveTo(x2,y2);
+    ctx.lineTo(x2-11*Math.cos(a-.45),y2-11*Math.sin(a-.45));
+    ctx.lineTo(x2-11*Math.cos(a+.45),y2-11*Math.sin(a+.45));
+    ctx.closePath();ctx.fill();ctx.setLineDash([2,7]);
+  };
+  if(lv.swing.kind==='roll'){
+    const a=shiftPose(lv.pose,dx),b=shiftPose(lv.altPose,dx);
+    const from=S.flip.t>.5?b:a,to=S.flip.t>.5?a:b;
+    arrow(from.hip[0],from.hip[1]-8,to.hip[0],to.hip[1]-8);
+  }else for(const {limb,alt} of lv.swing.limbs){
+    arrow(pose[limb][2][0],pose[limb][2][1],alt[2][0]+dx,alt[2][1]);
+  }
+  ctx.restore();
+  // 标签：红区最上方一格处的小牌子
+  const topRow=Math.min(...cells.map(c=>c[1]));
+  const topCells=cells.filter(c=>c[1]===topRow);
+  const cx=GRID.x+(topCells.reduce((a,c)=>a+c[0],0)/topCells.length+.5)*GRID.cell;
+  const label=alarming?'要动了！'
+    :lv.swing.kind==='arm'?'手会甩到这里'
+    :lv.swing.kind==='leg'?'脚会蹬到这里':'翻身会压到这里';
+  ctx.font='900 13px "Noto Sans SC",sans-serif';
+  const tw=ctx.measureText(label).width+20;
+  const bx=clamp(cx,GRID.x+tw/2,GRID.x+GRID.cols*GRID.cell-tw/2);
+  let by=Math.max(GRID.y+14,GRID.y+topRow*GRID.cell-8);
+  ctx.fillStyle=alarming?'rgba(190,30,52,.95)':'rgba(150,34,52,.88)';
+  rr(bx-tw/2,by-13,tw,26,13);ctx.fill();
+  ctx.fillStyle='#ffe3e3';ctx.textAlign='center';ctx.fillText(label,bx,by+4.5);
+}
+/* 占格形状的连续外轮廓（猫一体绘制与吸附预览共用，内部无格线） */
+function outlinePath(cells,ox,oy,cell){
+  const set=new Set(cells.map(c=>c[0]+','+c[1])),edges=new Map();
+  const add=(x1,y1,x2,y2)=>edges.set(x1+','+y1,[x2,y2]);
+  for(const [x,y] of cells){
+    if(!set.has(x+','+(y-1)))add(x,y,x+1,y);
+    if(!set.has((x+1)+','+y))add(x+1,y,x+1,y+1);
+    if(!set.has(x+','+(y+1)))add(x+1,y+1,x,y+1);
+    if(!set.has((x-1)+','+y))add(x,y+1,x,y);
+  }
+  const start=edges.keys().next().value;let cur=start;const pts=[];
+  do{const [x,y]=cur.split(',').map(Number);pts.push([ox+x*cell,oy+y*cell]);
+    const nxt=edges.get(cur);if(!nxt)break;cur=nxt[0]+','+nxt[1];}while(cur!==start);
+  ctx.beginPath();
+  pts.forEach((pt,i)=>i?ctx.lineTo(pt[0],pt[1]):ctx.moveTo(pt[0],pt[1]));
+  ctx.closePath();
+}
+function drawPreview(now){
+  if(!S.drag||S.drag.type!=='cat')return;
+  const cat=S.drag.cat,ev=placementEval(cat),occ=currentOccupancy();
+  const others=new Set();
+  for(const o of S.cats)if(o!==cat&&o.placed)for(const [x,y] of catCells(o))others.add(x+','+y);
+  const border=(ev.face>0||ev.belly>0)?'#e0283c':!ev.valid?'#5a5c6e':'#f37321';
+  ctx.save();ctx.lineJoin='round';
+  for(const [c,r] of ev.cells){ // 逐格与床面标记一致：灰=不可放 红=危险 暖=可放
+    const x=GRID.x+c*GRID.cell,y=GRID.y+r*GRID.cell,t=occ[r][c];
+    if(t==='F'||t==='B')ctx.fillStyle='rgba(226,40,60,.46)';
+    else if(t==='#'||others.has(c+','+r))ctx.fillStyle='rgba(105,108,122,.52)';
+    else ctx.fillStyle='rgba(243,115,33,.34)';
+    ctx.fillRect(x,y,GRID.cell,GRID.cell);
+    if(t==='#'||others.has(c+','+r)){ // 灰格斜纹
+      ctx.save();ctx.beginPath();ctx.rect(x,y,GRID.cell,GRID.cell);ctx.clip();
+      ctx.strokeStyle='rgba(52,54,68,.6)';ctx.lineWidth=2;ctx.beginPath();
+      for(let d=-GRID.cell;d<GRID.cell;d+=11){ctx.moveTo(x+d,y+GRID.cell);ctx.lineTo(x+d+GRID.cell,y);}
+      ctx.stroke();ctx.restore();
+    }
+  }
+  outlinePath(ev.cells,GRID.x,GRID.y,GRID.cell);
+  ctx.strokeStyle=border;ctx.lineWidth=3.5;ctx.stroke();
+  ctx.restore();
+}
+function drawAdjHearts(now){
+  if(!S.drag||S.drag.type!=='cat')return;
+  const ev=placementEval(S.drag.cat);
+  const pulse=1+Math.sin(now/200)*.18;
+  for(const [c,r,dx,dy] of ev.adjEdges){
+    const [cx,cy]=cellCenter(c,r);
+    const hx=cx+dx*GRID.cell/2,hy=cy+dy*GRID.cell/2;
+    ctx.save();ctx.translate(hx,hy);ctx.scale(.85*pulse,.85*pulse);
+    ctx.fillStyle='#ff6b8a';
+    ctx.beginPath();ctx.moveTo(0,4);
+    ctx.bezierCurveTo(-7,-3,-3,-9,0,-4);ctx.bezierCurveTo(3,-9,7,-3,0,4);ctx.fill();
+    ctx.restore();
+  }
+}
+function drawPerson(now){
+  const p=currentPose(now),lv=LEVELS[S.level];
+  const breathe=1+Math.sin(now/900)*.035;
+  const awake=now<S.wakeUntil||now<S.sitUntil;
+  // 第一次被压：活动手和腿（四肢抖动翻动，眼睛还闭着）
+  if(now<S.stirUntil){
+    const amp=clamp((S.stirUntil-now)/1500,0,1),w=Math.sin(now/58)*6*amp,w2=Math.sin(now/58+2.2)*7*amp;
+    p.armL[1]=[p.armL[1][0]+w,p.armL[1][1]-Math.abs(w)*.6];
+    p.armL[2]=[p.armL[2][0]+w2,p.armL[2][1]-Math.abs(w2)*.8];
+    p.armR[1]=[p.armR[1][0]-w,p.armR[1][1]-Math.abs(w)*.6];
+    p.armR[2]=[p.armR[2][0]-w2,p.armR[2][1]-Math.abs(w2)*.8];
+    p.legL[1]=[p.legL[1][0]+w2*.8,p.legL[1][1]];
+    p.legL[2]=[p.legL[2][0]+w,p.legL[2][1]-Math.abs(w)*.5];
+    p.legR[1]=[p.legR[1][0]-w2*.8,p.legR[1][1]];
+    p.legR[2]=[p.legR[2][0]-w,p.legR[2][1]-Math.abs(w)*.5];
+    p.head=[p.head[0]+Math.sin(now/90)*3*amp,p.head[1]];
+  }
+  // 第二次被压：醒了坐起来（头颈向胯部收、头变大、手撑床）
+  let sitT=0;
+  if(now<S.sitUntil){
+    sitT=ease(clamp(Math.min((now-S.sitStart)/380,(S.sitUntil-now)/650),0,1));
+    p.head=[lerp(p.head[0],p.hip[0],.34*sitT),lerp(p.head[1],p.hip[1],.34*sitT)];
+    p.neck=[lerp(p.neck[0],p.hip[0],.24*sitT),lerp(p.neck[1],p.hip[1],.24*sitT)];
+    p.armL[2]=[p.armL[2][0]-20*sitT,p.armL[2][1]+26*sitT];
+    p.armR[2]=[p.armR[2][0]+20*sitT,p.armR[2][1]+26*sitT];
+  }
+  const cold=coldIntensity(now);
+  if(cold>0){ // 小哆嗦：掀被瞬间小幅快速抖约0.4秒，之后只剩表情和发青
+    const amp=cold*clamp(1-(now-S.coldStart)/450,0,1);
+    if(amp>0){
+      const jx=Math.sin(now/30)*1.9*amp,jy=Math.cos(now/37)*1.1*amp;
+      for(const k of['head','neck','hip'])p[k]=[p[k][0]+jx,p[k][1]+jy];
+      for(const k of['armL','armR','legL','legR'])
+        p[k]=p[k].map(q=>[q[0]+jx,q[1]+jy]);
+    }
+  }
+  /* 掀被前看不到人的动作：除头外全部裁到初始被沿以下（被子盖住），
+     举过被沿的手也藏住；拖动掀开时身体从被沿下逐段露出，接近掀完手才出现。 */
+  const revealClip=S.phase==='reveal';
+  if(revealClip){const clipY=lerp(BLANKET_TOP0,40,ease(clamp((S.revealP-.75)/.25,0,1)));
+    ctx.save();ctx.beginPath();ctx.rect(0,clipY,W,H-clipY);ctx.clip();}
+  // 影子
+  ctx.save();ctx.translate(5,7);ctx.globalAlpha=.16;
+  polyline(p.legL,34,'#3a2c1c');polyline(p.legR,34,'#3a2c1c');
+  polyline(p.armL,26,'#3a2c1c');polyline(p.armR,26,'#3a2c1c');
+  capsule(p.neck,p.hip,72,'#3a2c1c');ctx.restore();
+  // 腿（睡裤）+ 脚
+  for(const k of['legL','legR']){
+    polyline(p[k],33,p.pj);polyline(p[k],33,'rgba(0,0,0,0)');
+    ctx.fillStyle='#f2c49b';ctx.beginPath();ctx.arc(p[k][2][0],p[k][2][1]+6,10,0,7);ctx.fill();
+    ctx.strokeStyle=p.pjD;ctx.lineWidth=4;ctx.beginPath();
+    ctx.arc(p[k][1][0],p[k][1][1],15,0,7);ctx.stroke();
+  }
+  // 躯干（呼吸起伏）
+  capsule(p.neck,p.hip,70*breathe,p.pj);
+  capsule([lerp(p.neck[0],p.hip[0],.12),lerp(p.neck[1],p.hip[1],.12)],
+          [lerp(p.neck[0],p.hip[0],.9),lerp(p.neck[1],p.hip[1],.9)],52*breathe,p.pjD);
+  // 睡衣扣子
+  ctx.fillStyle='rgba(255,255,255,.75)';
+  for(let i=1;i<=3;i++){const t=i/4;
+    ctx.beginPath();ctx.arc(lerp(p.neck[0],p.hip[0],t),lerp(p.neck[1],p.hip[1],t),3.2,0,7);ctx.fill();}
+  // 手臂（袖子+手）
+  for(const k of['armL','armR']){
+    polyline(p[k],25,p.pj);
+    ctx.fillStyle='#f2c49b';ctx.beginPath();ctx.arc(p[k][2][0],p[k][2][1],10.5,0,7);ctx.fill();
+  }
+  if(cold>0){ // 身体发青（睡衣上罩一层冷蓝）
+    const bc=`rgba(115,175,235,${.36*cold})`;
+    polyline(p.legL,33,bc);polyline(p.legR,33,bc);
+    capsule(p.neck,p.hip,70*breathe,bc);
+    polyline(p.armL,25,bc);polyline(p.armR,25,bc);
+  }
+  // 活动肢体整关发红，和红区对应；预兆/挥动时更亮
+  if(lv.swing&&lv.swing.limbs&&S.phase==='place'){
+    const alarming=S.flip.state!=='idle'&&S.flip.state!=='landed';
+    const pulse=.5+.5*Math.sin(now/(alarming?120:320));
+    for(const {limb} of lv.swing.limbs)
+      polyline(p[limb],limb.startsWith('leg')?35:27,
+        `rgba(226,40,60,${(alarming?.34:.16)+pulse*.22})`);
+  }
+  if(lv.swing&&lv.swing.kind==='roll'&&S.phase==='place'
+     &&(S.flip.state==='warn'||S.flip.state==='warnBack')){
+    const pulse=.5+.5*Math.sin(now/120);
+    capsule(p.neck,p.hip,74,`rgba(226,40,60,${.14+pulse*.16})`);
+  }
+  if(revealClip)ctx.restore();
+  // 头（坐起时变大，俯视透视）
+  const hx=p.head[0]+(awake?Math.sin(now/40)*1.6:0),hy=p.head[1],hr=29+7*sitT;
+  ctx.fillStyle='#f2c49b';ctx.beginPath();ctx.arc(hx,hy,hr,0,7);ctx.fill();
+  if(cold>0){ctx.fillStyle=`rgba(135,190,235,${.58*cold})`; // 脸发青
+    ctx.beginPath();ctx.arc(hx,hy,hr,0,7);ctx.fill();}
+  ctx.fillStyle=p.hair;ctx.beginPath();ctx.arc(hx,hy-7,hr,Math.PI*1.02,Math.PI*1.98);
+  ctx.quadraticCurveTo(hx,hy-20,hx-hr,hy-7);ctx.closePath();ctx.fill();
+  // 脸
+  ctx.strokeStyle='#5a3d28';ctx.lineWidth=2.6;ctx.lineCap='round';
+  if(cold>.25&&!awake){ // 冻脸：皱眉、眼睛挤紧、嘴打颤成波浪
+    ctx.lineWidth=3;
+    for(const sd of[-1,1]){ctx.beginPath(); // 皱眉：眉头下压
+      ctx.moveTo(hx+sd*16,hy-9);ctx.lineTo(hx+sd*5,hy-4);ctx.stroke();}
+    ctx.lineWidth=2.6;
+    for(const sd of[-1,1]){ctx.beginPath();
+      ctx.arc(hx+sd*10,hy+3,5,Math.PI*1.1,Math.PI*1.9);ctx.stroke();}
+    ctx.beginPath(); // 波浪嘴
+    for(let i=0;i<=16;i++){const mx=hx-10+i*1.25,my=hy+15+Math.sin(i*1.5+now/45)*2.2*cold;
+      i?ctx.lineTo(mx,my):ctx.moveTo(mx,my);}
+    ctx.stroke();
+  }else if(awake){
+    ctx.fillStyle='#3a2c22';
+    ctx.beginPath();ctx.arc(hx-10,hy+3,3.4,0,7);ctx.arc(hx+10,hy+3,3.4,0,7);ctx.fill();
+    ctx.beginPath();ctx.arc(hx,hy+15,5,0,7);ctx.stroke();
+  }else{
+    for(const s of[-1,1]){ctx.beginPath();ctx.arc(hx+s*10,hy+1,5.5,Math.PI*.15,Math.PI*.85);ctx.stroke();}
+    ctx.beginPath();ctx.arc(hx,hy+11,4.5,Math.PI*.1,Math.PI*.9);ctx.stroke();
+  }
+  ctx.fillStyle=cold>.25?`rgba(110,170,230,${.55*cold})`:'rgba(255,140,140,.5)';
+  ctx.beginPath();ctx.ellipse(hx-17,hy+10,6,3.6,0,0,7);ctx.ellipse(hx+17,hy+10,6,3.6,0,0,7);ctx.fill();
+  if(awake){ctx.fillStyle='#e0283c';ctx.font='900 26px "Noto Sans SC",sans-serif';
+    ctx.textAlign='center';ctx.fillText('!',hx+36,hy-16);}
+  const bubble=(txt,bg)=>{
+    ctx.font='900 15px "Noto Sans SC",sans-serif';
+    const tw=ctx.measureText(txt).width+24,bx=clamp(hx+58,70,330),by=Math.max(40,hy-34);
+    ctx.fillStyle=bg;rr(bx-tw/2,by-16,tw,32,16);ctx.fill();
+    ctx.beginPath();ctx.moveTo(bx-tw/2+8,by+10);ctx.lineTo(bx-tw/2-4,by+20);ctx.lineTo(bx-tw/2+20,by+14);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(txt,bx,by+5);
+  };
+  if(now<S.sitUntil)bubble(S.wakeLabel||'醒了！','rgba(190,30,52,.94)');
+  else if(lv.swing&&(S.flip.state==='warn'||S.flip.state==='warnBack')&&S.phase==='place')
+    bubble(lv.swing.kind==='roll'?'要翻身了…':lv.swing.kind==='leg'?'脚要动了…':'手要动了…',
+      'rgba(150,34,52,.94)');
+  else if(cold>.2)bubble('好冷…','rgba(52,110,170,.94)');
+  else if(now<S.stirUntil)bubble('嗯…','rgba(70,60,110,.92)');
+}
+function drawCatShape(cat,now){
+  const c=CAT_COLORS[cat.color],sh=shapeOf(cat);
+  const w=sh.cols*GRID.cell,h=sh.rows*GRID.cell;
+  const lifted=S.drag&&S.drag.type==='cat'&&S.drag.cat===cat;
+  const pressing=S.press&&S.press.cat===cat;
+  const wag=Math.sin(now/380+cat.x)*.16;
+  const floof=cat.floofUntil?clamp((cat.floofUntil-now)/260,0,1):0; // 掀开瞬间炸毛，末段收毛
+  ctx.save();
+  let shakeX=0;
+  if(cat.shakeT>0)shakeX=Math.sin(now/28)*4*cat.shakeT;
+  ctx.translate(cat.x+shakeX+(floof?Math.sin(now/26)*1.6*floof:0),cat.y);
+  if(cat.spinT!=null&&cat.spinT<1)ctx.rotate(-(1-ease(cat.spinT))*Math.PI/2); // 整只猫一起转
+  if(cat.fly)ctx.rotate(cat.fly.dir*cat.fly.t*Math.PI*4); // 被打飞：空中转两圈
+  const breathe=1+Math.sin(now/700+cat.y)*.015;
+  const sc=breathe*(lifted?1.09:pressing?.95:1)*(1+floof*.13)
+    *(cat.fly?1+Math.sin(cat.fly.t*Math.PI)*.3:1);
+  ctx.scale(sc,sc);
+  ctx.lineJoin='round';ctx.lineCap='round';
+  const cellXY=([cx,cy])=>[-w/2+cx*GRID.cell,-h/2+cy*GRID.cell];
+  const headC=(()=>{const [x,y]=cellXY(sh.head);return [x+GRID.cell/2,y+GRID.cell/2];})();
+  const tailC=(()=>{const [x,y]=cellXY(sh.tail);return [x+GRID.cell/2,y+GRID.cell/2];})();
+  // 投影（长按抬起时更大更远）
+  ctx.save();ctx.translate(3,lifted?14:6);
+  outlinePath(sh.cells,-w/2,-h/2,GRID.cell);
+  ctx.fillStyle='rgba(58,44,28,.20)';ctx.fill();
+  ctx.strokeStyle='rgba(58,44,28,.20)';ctx.lineWidth=19;ctx.stroke();
+  ctx.restore();
+  // 一条尾巴：从尾端向外甩，尖端深色
+  let tvx=tailC[0],tvy=tailC[1];const tl=Math.hypot(tvx,tvy)||1;tvx/=tl;tvy/=tl;
+  if(Math.abs(tailC[0])<1&&Math.abs(tailC[1])<1){tvx=.8;tvy=.6;}
+  const tipX=tailC[0]+tvx*30-wag*10,tipY=tailC[1]+tvy*26+wag*16;
+  ctx.strokeStyle=c.body;ctx.lineWidth=14+floof*11; // 粗圆尾巴，炸毛时炸粗
+  ctx.beginPath();ctx.moveTo(tailC[0],tailC[1]);
+  ctx.quadraticCurveTo(tailC[0]+tvx*24,tailC[1]+tvy*10+wag*12,tipX,tipY);ctx.stroke();
+  ctx.strokeStyle=c.dark;ctx.lineWidth=14+floof*11;
+  ctx.beginPath();ctx.moveTo(tailC[0]+tvx*22,tailC[1]+tvy*18+wag*13);
+  ctx.lineTo(tipX,tipY);ctx.stroke();
+  if(floof>0){ // 炸毛尖刺：沿身体外圈一圈蓬起的毛
+    ctx.fillStyle=c.body;ctx.globalAlpha=.9*floof;
+    const spikes=26;
+    for(let i=0;i<spikes;i++){const a=i/spikes*Math.PI*2;
+      const ex=Math.cos(a)*(w/2+4),ey=Math.sin(a)*(h/2+4);
+      const tx2=Math.cos(a)*(w/2+4+13*floof),ty2=Math.sin(a)*(h/2+4+13*floof);
+      const px2=-Math.sin(a)*6,py2=Math.cos(a)*6;
+      ctx.beginPath();ctx.moveTo(ex+px2,ey+py2);ctx.lineTo(tx2,ty2);ctx.lineTo(ex-px2,ey-py2);
+      ctx.closePath();ctx.fill();}
+    ctx.globalAlpha=1;
+  }
+  // 一体身体：连续轮廓横跨所占格子，加大圆角描边让整只猫胖乎乎（占格不变）
+  outlinePath(sh.cells,-w/2,-h/2,GRID.cell);
+  ctx.fillStyle=c.body;ctx.fill();
+  ctx.strokeStyle=c.body;ctx.lineWidth=20;ctx.stroke();
+  // 花纹与肚皮（裁剪在身体轮廓内，连续毛色）
+  ctx.save();
+  outlinePath(sh.cells,-w/2,-h/2,GRID.cell);ctx.clip();
+  const ax=tailC[0]-headC[0],ay=tailC[1]-headC[1],al=Math.hypot(ax,ay)||1;
+  const px=-ay/al,py=ax/al;
+  ctx.strokeStyle=c.dark;ctx.globalAlpha=.38;ctx.lineWidth=5.5;
+  for(const t of[.42,.62,.82]){
+    const bx=headC[0]+ax*t,by=headC[1]+ay*t,L=GRID.cell*.95;
+    ctx.beginPath();ctx.moveTo(bx-px*L/2,by-py*L/2);
+    ctx.quadraticCurveTo(bx+ax/al*4,by+ay/al*4,bx+px*L/2,by+py*L/2);ctx.stroke();
+  }
+  ctx.globalAlpha=1;
+  ctx.fillStyle=c.cream;ctx.globalAlpha=.55;
+  ctx.beginPath();ctx.ellipse((headC[0]+tailC[0])/2,(headC[1]+tailC[1])/2+h*.14,
+    Math.min(w,h)*.36,Math.min(w,h)*.27,0,0,7);ctx.fill();
+  ctx.globalAlpha=1;ctx.restore();
+  // 身体描边（细，定义轮廓）
+  outlinePath(sh.cells,-w/2,-h/2,GRID.cell);
+  ctx.strokeStyle='rgba(90,50,20,.20)';ctx.lineWidth=2.5;ctx.stroke();
+  // 四只爪：底部两只奶油爪 + 侧边小爪
+  ctx.fillStyle=c.cream;
+  const bottomCells=sh.cells.filter(cell=>cell[1]===sh.rows-1);
+  for(const cell of bottomCells.slice(0,2)){
+    const [x,y]=cellXY(cell);
+    ctx.beginPath();ctx.ellipse(x+GRID.cell/2,h/2+2,12,8,0,0,7);ctx.fill();
+    ctx.strokeStyle='rgba(90,50,20,.35)';ctx.lineWidth=1.6;
+    for(const off of[-4,0,4]){ctx.beginPath();
+      ctx.moveTo(x+GRID.cell/2+off,h/2-2);ctx.lineTo(x+GRID.cell/2+off,h/2+4);ctx.stroke();}
+  }
+  // 一个圆头 + 圆钝耳朵（与身体同色相连，圆脸圆腮）
+  const hx=headC[0],hy=headC[1],hr=19.5;
+  ctx.fillStyle=c.body;
+  for(const sd of[-1,1]){ctx.beginPath();
+    ctx.moveTo(hx+sd*hr*.82,hy-hr*.42);
+    ctx.quadraticCurveTo(hx+sd*hr*1.02,hy-hr*1.18,hx+sd*hr*.55,hy-hr*1.12);
+    ctx.quadraticCurveTo(hx+sd*hr*.18,hy-hr*1.05,hx+sd*hr*.08,hy-hr*.88);
+    ctx.closePath();ctx.fill();
+    ctx.fillStyle=c.ear;ctx.beginPath();
+    ctx.moveTo(hx+sd*hr*.68,hy-hr*.55);
+    ctx.quadraticCurveTo(hx+sd*hr*.8,hy-hr*.98,hx+sd*hr*.52,hy-hr*.94);
+    ctx.quadraticCurveTo(hx+sd*hr*.3,hy-hr*.9,hx+sd*hr*.28,hy-hr*.8);
+    ctx.closePath();ctx.fill();ctx.fillStyle=c.body;}
+  ctx.beginPath();ctx.arc(hx,hy,hr,0,7);ctx.fill();
+  ctx.beginPath(); // 圆腮
+  ctx.ellipse(hx-hr*.62,hy+hr*.38,hr*.42,hr*.34,0,0,7);
+  ctx.ellipse(hx+hr*.62,hy+hr*.38,hr*.42,hr*.34,0,0,7);ctx.fill();
+  if(cat.color===2){ctx.fillStyle=c.cream;ctx.beginPath();
+    ctx.ellipse(hx,hy+hr*.45,hr*.55,hr*.42,0,0,7);ctx.fill();}
+  // 脸：平时闭眼呼噜，炸毛时眼睛瞪圆
+  ctx.strokeStyle='#4a3428';ctx.lineWidth=2.4;
+  if(floof>.25){ctx.fillStyle='#fff';
+    for(const sd of[-1,1]){ctx.beginPath();ctx.arc(hx+sd*hr*.38,hy-1,5.6,0,7);ctx.fill();
+      ctx.fillStyle='#33241a';ctx.beginPath();ctx.arc(hx+sd*hr*.38,hy-1,2.6,0,7);ctx.fill();
+      ctx.fillStyle='#fff';}
+  }else for(const sd of[-1,1]){ctx.beginPath();
+    ctx.arc(hx+sd*hr*.38,hy-1,4.2,Math.PI*.15,Math.PI*.85);ctx.stroke();}
+  ctx.fillStyle='#e2557a';ctx.beginPath();
+  ctx.moveTo(hx-3,hy+4);ctx.lineTo(hx+3,hy+4);ctx.lineTo(hx,hy+8);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='rgba(74,52,40,.55)';ctx.lineWidth=1.5;
+  for(const sd of[-1,1])for(let i=0;i<2;i++){ctx.beginPath();
+    ctx.moveTo(hx+sd*hr*.55,hy+4+i*4);ctx.lineTo(hx+sd*hr*1.2,hy+2+i*6);ctx.stroke();}
+  ctx.restore();
+  // 长按进度环（教会长按：环满即抬起拖动）
+  if(pressing){
+    const prog=clamp((now-S.press.at)/LONG_MS,0,1);
+    ctx.save();ctx.translate(cat.x,cat.y);
+    ctx.strokeStyle='rgba(243,115,33,.9)';ctx.lineWidth=4;ctx.lineCap='round';
+    ctx.beginPath();ctx.arc(0,0,Math.max(w,h)/2+13,-Math.PI/2,-Math.PI/2+prog*Math.PI*2);ctx.stroke();
+    ctx.restore();
+  }
+}
+const BLANKET_STARS=Array.from({length:46},(_,i)=>[
+  62+((i*73)%276),((i*97)%340)+16,2+((i*31)%3)]);
+function blanketGeom(){
+  // 固定长度：下沿=top+BLANKET_LEN；被沿到床尾延伸区时下沿截在凹槽底，
+  // 多出的被面折叠堆积成卷（bunch 随被沿接近床尾连续增强）
+  const top=S.phase==='reveal'
+    ?lerp(BLANKET_TOP0,BLANKET_FOOT_TOP,ease(S.revealP)):S.coverTop;
+  return {top,bottom:Math.min(BLANKET_BOTTOM,top+BLANKET_LEN),
+          bunch:clamp((top-428)/(BLANKET_FOOT_TOP-428),0,1)};
+}
+function drawBlanket(now){
+  const {top,bottom,bunch}=blanketGeom();
+  const x=GRID.x-12,w=GRID.cols*GRID.cell+24,h=bottom-top; // 被子横向与床单外沿对齐
+  if(h<8)return;
+  ctx.fillStyle='rgba(40,20,10,.30)';rr(x+4,top+8,w,h,20);ctx.fill();
+  const g=ctx.createLinearGradient(0,top,0,bottom);
+  g.addColorStop(0,'#e07a4e');g.addColorStop(.5,'#c65b39');g.addColorStop(1,'#a84a2c');
+  ctx.fillStyle=g;rr(x,top,w,h,20);ctx.fill();
+  ctx.save();rr(x,top,w,h,20);ctx.clip();
+  for(const [sx,dy,r] of BLANKET_STARS){
+    const y=top+dy;if(y>bottom-8)continue;
+    ctx.fillStyle='rgba(255,224,170,.75)';
+    ctx.beginPath();ctx.arc(sx,y,r,0,7);ctx.fill();
+  }
+  for(const [mx,dy] of[[110,90],[290,150],[180,250],[320,300],[90,320]]){
+    const y=top+dy;if(y>bottom-16)continue;
+    ctx.fillStyle='rgba(255,224,170,.85)';
+    ctx.beginPath();ctx.arc(mx,y,9,0,7);ctx.fill();
+    ctx.fillStyle='#c65b39';ctx.beginPath();ctx.arc(mx+5,y-3,7.5,0,7);ctx.fill();
+  }
+  ctx.strokeStyle='rgba(120,50,25,.35)';ctx.lineWidth=5;ctx.lineCap='round';
+  for(const [wx,dy,len] of[[120,60,90],[250,120,110],[160,230,80],[300,260,70]]){
+    const y=top+dy;if(y>bottom-20)continue;
+    ctx.beginPath();ctx.moveTo(wx,y);ctx.quadraticCurveTo(wx+14,y+len/2,wx,y+len);ctx.stroke();
+  }
+  // 猫在被子下鼓起的小包（猫可以完全盖住）
+  if(S.phase==='place'||S.phase==='settled'){
+    for(const cat of S.cats){
+      if(cat.y<top+6||cat.y>bottom-6)continue;
+      const sh=shapeOf(cat);
+      ctx.fillStyle='rgba(255,190,140,.28)';
+      ctx.beginPath();ctx.ellipse(cat.x,cat.y,sh.cols*GRID.cell/2,sh.rows*GRID.cell/2,0,0,7);ctx.fill();
+      ctx.strokeStyle='rgba(255,220,180,.35)';ctx.lineWidth=3;
+      ctx.beginPath();ctx.ellipse(cat.x,cat.y,sh.cols*GRID.cell/2,sh.rows*GRID.cell/2,0,Math.PI*1.05,Math.PI*1.95);ctx.stroke();
+    }
+  }
+  if(S.phase==='reveal')drawRoamBulges(now); // 猫在被窝里窜：只有猫隆起在动，人与红区不透
+  // 折叠褶皱：被沿越接近床尾延伸区，横向层纹越密越深（卷的堆积感）
+  if(bunch>.12){
+    const n=Math.round(2+bunch*4);
+    for(let i=0;i<n;i++){
+      const y=top+14+i*Math.max(8,(h-20)/n);
+      if(y>bottom-6)break;
+      ctx.strokeStyle=`rgba(120,50,25,${.25+bunch*.3})`;ctx.lineWidth=4;
+      ctx.beginPath();ctx.moveTo(x+16,y);ctx.quadraticCurveTo(x+w/2,y+7,x+w-16,y);ctx.stroke();
+      ctx.strokeStyle=`rgba(255,190,140,${.12+bunch*.16})`;ctx.lineWidth=2.4;
+      ctx.beginPath();ctx.moveTo(x+16,y+4);ctx.quadraticCurveTo(x+w/2,y+11,x+w-16,y+4);ctx.stroke();
+    }
+  }
+  ctx.restore();
+  const magnet=S.drag&&S.drag.type==='cover'&&S.drag.magnet;
+  const bandH=h<60?h*.45:26; // 卷在延伸区时卷边带变薄，露出下面的折叠层纹
+  ctx.fillStyle=magnet?'#ffc08a':'#f0a06a'; // 卷边：被子折起的圆润上沿，磁吸时亮起
+  rr(x,top,w,bandH,13);ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,.35)';rr(x,top,w,9,5);ctx.fill();
+  if(magnet){ctx.strokeStyle='rgba(255,224,170,.9)';ctx.lineWidth=2.5;
+    rr(x+1.5,top+1.5,w-3,bandH-3,12);ctx.stroke();}
+  const pill=(txt,cx,cy,bg)=>{
+    ctx.font='900 15px "Noto Sans SC",sans-serif';
+    const tw=ctx.measureText(txt).width+28;
+    ctx.fillStyle=bg;rr(cx-tw/2,cy-17,tw,34,17);ctx.fill();
+    ctx.fillStyle='#ffe9c4';ctx.textAlign='center';ctx.fillText(txt,cx,cy+5);
+  };
+  if(S.phase==='reveal'&&S.revealP<.9){
+    pill('↓ 下滑掀被子',200,top+56+Math.sin(now/280)*4,'rgba(16,18,44,.82)');
+  }
+  /* 猫摆好后，床尾延伸区的折被卷上印着操作提示——卷本身就是手柄，
+     与被面同花纹连成一体，不再有床外第二个框。 */
+  if(S.phase==='place'&&allPlaced()&&top>=BLANKET_FOOT_TOP-2&&!S.drag){
+    ctx.font='900 15px "Noto Sans SC",sans-serif';ctx.textAlign='center';
+    ctx.fillStyle='rgba(70,28,12,.8)';
+    ctx.fillText('↑ 上拖盖被子 · 人露头盖住脚',200,top+25);
+    ctx.fillStyle='#fff3d6';
+    ctx.fillText('↑ 上拖盖被子 · 人露头盖住脚',200,top+24);
+  }
+  if(S.drag&&S.drag.type==='cover'){
+    const bs=blanketScore(top);
+    if(magnet&&bs.score>=99.9)pill('就是这里 · 松手 ✓',200,Math.max(34,top-24),'rgba(38,110,72,.92)');
+    else if(magnet)pill('接近了，微调一下',200,Math.max(34,top-24),'rgba(160,90,40,.9)');
+    else if(bs.headCovered)pill('露点头！',200,Math.max(34,top-22),'rgba(160,40,70,.9)');
+    else if(top<S.drag.snapTop-16)pill('再拖就蒙头了',200,Math.max(34,top-22),'rgba(160,90,40,.9)');
+    if(bs.feetExposed&&top<BLANKET_TOP0) // 上拖过头：下沿上移，脚露出来肉眼可见
+      pill('脚露出来了！',200,Math.min(500,bottom+24),'rgba(160,40,70,.9)');
+  }
+}
+function drawParticles(dt){
+  for(const pt of S.particles){
+    pt.life-=dt;
+    pt.y-=dt*36;pt.x+=Math.sin(pt.seed+pt.life*4)*dt*14;
+    if(pt.life<=0)continue;
+    ctx.save();ctx.globalAlpha=clamp(pt.life,0,1);ctx.translate(pt.x,pt.y);
+    ctx.scale(pt.size,pt.size);
+    ctx.fillStyle=pt.color;
+    ctx.beginPath();ctx.moveTo(0,4);
+    ctx.bezierCurveTo(-7,-3,-3,-9,0,-4);ctx.bezierCurveTo(3,-9,7,-3,0,4);ctx.fill();
+    ctx.restore();
+  }
+  S.particles=S.particles.filter(p=>p.life>0);
+}
+function spawnHearts(x,y,n=1,big=false){
+  for(let i=0;i<n;i++)S.particles.push({
+    x:x+(Math.random()-.5)*46,y:y+(Math.random()-.5)*20,
+    life:.9+Math.random()*.7,size:(big?1.5:.95)+Math.random()*.6,
+    seed:Math.random()*9,color:['#ff8fab','#ffb02e','#ff6b8a'][i%3]});
+}
+/* ============ 活动肢体/翻身：固定周期，红区常显 ============
+   猫随时可放可挪；活动前有预兆（抖动+气泡+红区急闪），挥到/翻到时
+   还留在红区里的猫被打飞、人惊醒。猫不在红区则安然无恙。 */
+function swingTiming(lv){
+  const sw=lv.swing||{};
+  return lv.swing&&lv.swing.kind==='roll'
+    ?{period:14,idle:5,warn:1.8,move:.8,stay:3.2,warnBack:1.2}
+    :{period:9,idle:sw.idle??5,warn:sw.warn??1.8,move:.55};
+}
+function warnToast(lv){
+  toast(lv.swing.kind==='roll'?'他要翻身了，红格里的猫快挪开！'
+    :lv.swing.kind==='leg'?'脚要蹬过来了，红格里的猫快挪开！'
+    :'手要甩过来了，红格里的猫快挪开！',1700);
+  blip(440,440,.12,'sine',.07);
+}
+function updateFlip(now){
+  const lv=LEVELS[S.level];
+  if(!lv.swing||S.phase!=='place'){
+    if(S.phase!=='place')S.flip.t=Math.max(0,S.flip.t-.03);
+    return;
+  }
+  const T=swingTiming(lv),cyc=((now-S.flip.cycleStart)/1000)%T.period,F=S.flip;
+  const setState=(st)=>{if(F.state!==st){F.state=st;
+    if(st==='warn'||st==='warnBack'){F.hitDone=false;warnToast(lv);}}};
+  if(lv.swing.kind==='roll'){
+    const tWarn=T.idle,tRoll=tWarn+T.warn,tStay=tRoll+T.move,
+          tWarnBack=tStay+T.stay,tBack=tWarnBack+T.warnBack,tDone=tBack+T.move;
+    if(cyc<tWarn){setState('idle');F.t=0;}
+    else if(cyc<tRoll){setState('warn');F.t=0;}
+    else if(cyc<tStay){setState('swing');F.t=ease((cyc-tRoll)/T.move);
+      if(!F.hitDone&&F.t>.7){F.hitDone=true;swingHit('go');}}
+    else if(cyc<tWarnBack){setState('landed');F.t=1;}
+    else if(cyc<tBack){setState('warnBack');F.t=1;}
+    else if(cyc<tDone){setState('swingBack');F.t=1-ease((cyc-tBack)/T.move);
+      if(!F.hitDone&&F.t<.3){F.hitDone=true;swingHit('back');}}
+    else{setState('idle');F.t=0;}
+  }else{
+    const tWarn=T.idle,tSwing=tWarn+T.warn,tLand=tSwing+T.move;
+    if(cyc<tWarn){setState('idle');F.t=Math.max(0,1-cyc/1.2);} // 肢体慢慢收回
+    else if(cyc<tSwing){setState('warn');F.t=0;}
+    else if(cyc<tLand){setState('swing');F.t=ease((cyc-tSwing)/T.move);
+      if(!F.hitDone&&F.t>.7){F.hitDone=true;swingHit('go');}}
+    else{setState('landed');F.t=1;}
+  }
+}
+function swingHit(dir){
+  const lv=LEVELS[S.level];
+  const hit=new Set(hitCellsFor(lv,dir,pushDx()).map(([c,r])=>c+','+r));
+  let struck=false;
+  for(const cat of S.cats){
+    if(!cat.placed||cat.fly)continue;
+    if(S.drag&&S.drag.cat===cat)continue;   // 正被玩家抓着挪走，算救回来了
+    if(S.press&&S.press.cat===cat)continue;
+    if(catCells(cat).some(([c,r])=>hit.has(c+','+r))){flyCat(cat);struck=true;}
+  }
+  if(!struck)return; // 猫不在红区：活动正常发生，无事
+  S.flipHit=true;S.swingHits++;
+  const verb=lv.swing.kind==='roll'?'翻身把猫压飞了':lv.swing.kind==='leg'?'一脚把猫蹬飞了':'一巴掌把猫拍飞了';
+  wake(verb+'，人惊醒了！','惊醒了！');
+  sfx.meow();
+  if(navigator.vibrate)navigator.vibrate([50,60,50]);
+  renderBottom();
+}
+/* 猫被打飞：旋转飞回床尾/出生位，落回待放状态，必须重新放置 */
+function flyCat(cat){
+  const danger=new Set(warningCells().map(([c,r])=>c+','+r));
+  const sh=shapeOf(cat);
+  const candidates=[[cat.homeCol,cat.homeRow]];
+  for(let r=GRID.rows-sh.rows;r>=0;r--)
+    for(let c=0;c+sh.cols<=GRID.cols;c++)candidates.push([c,r]);
+  let landing=[cat.homeCol,cat.homeRow];
+  for(const [c,r] of candidates){
+    if(c<0||r<0||c+sh.cols>GRID.cols||r+sh.rows>GRID.rows)continue;
+    const cells=catCells(cat,c,r);
+    if(cells.some(([x,y])=>danger.has(x+','+y)))continue;
+    const occupied=new Set(S.cats.filter(o=>o!==cat&&(o.placed||o.fly))
+      .flatMap(o=>catCells(o).map(k=>k.join(','))));
+    if(cells.some(([x,y])=>occupied.has(x+','+y)))continue;
+    if(placementEval(cat,c,r).valid){landing=[c,r];break;}
+  }
+  const fromX=cat.x,fromY=cat.y;
+  cat.col=landing[0];cat.row=landing[1];cat.placed=false;
+  syncCat(cat);
+  cat.fly={t:0,dur:.85,fromX,fromY,toX:cat.tx,toY:cat.ty,
+    dir:cat.tx>=fromX?1:-1};
+  cat.x=fromX;cat.y=fromY;
+  spawnHearts(fromX,fromY-14,3);
+  clearGhostIfMatched(cat);
+}
+function wake(msg,label){
+  const now=performance.now();
+  S.wakes++;S.wakeUntil=now+2400;S.sitStart=now;S.sitUntil=now+2400;S.shake=8;
+  S.wakeLabel=label||'醒了！';
+  toast(msg);sfx.wake();syncHud();
+}
+/* 压危险格两级反应（按每关累计次数，移走猫不消除）：
+   第一次活动手脚+立即扣分；第二次醒来坐起+扣更多并封顶 */
+function registerDangerPress(label){
+  S.dangerPresses++;
+  const now=performance.now();
+  if(S.dangerPresses===1){
+    S.stirUntil=now+1600;
+    toast(label+'，他动了动手脚——再压就醒了',2400);
+    blip(300,210,.3,'triangle',.08);
+    if(navigator.vibrate)navigator.vibrate(35);
+  }else{
+    S.wakeUntil=now+2800;S.sitStart=now;S.sitUntil=now+2800;S.shake=9;S.wakeLabel='醒了！';
+    toast('他醒了！这一觉扣大分',2600);
+    sfx.wake();
+    if(navigator.vibrate)navigator.vibrate([45,50,45]);
+  }
+  syncHud();
+}
+/* 掀被冻到：露出身体瞬间打寒颤约1.5秒，逐渐恢复睡脸 */
+function coldIntensity(now){
+  if(now>=S.coldUntil)return 0;
+  return clamp(Math.min((now-S.coldStart)/160,(S.coldUntil-now)/650),0,1);
+}
+function triggerCold(){
+  const now=performance.now();
+  S.coldDone=true;S.coldStart=now;S.coldUntil=now+1600;
+  blip(880,660,.22,'sine',.05);setTimeout(()=>blip(760,560,.25,'sine',.045),180);
+  if(navigator.vibrate)navigator.vibrate([25,40,25]);
+}
+/* 提示：与评分校准同一套联合搜索（双猫关两只一起算、同时显示两个位置），
+   给的位置+理想盖被能打出满分；避危险格与翻身预警格，每关限用1次。
+   幽灵常驻不消失（旧版12~16秒过期、猫一放下就没、两只放完按钮也消失，
+   错过就再也找不到最优格）；猫放到幽灵位置上才清除对应幽灵，放错保留。
+   已摆的猫若把贴贴满分堵死，提示会改给全猫重摆的位置，而不是将就补全。 */
+function findHint(){
+  const lv=LEVELS[S.level],dx=pushDx();
+  const toGhosts=best=>best?best.proposed.map(p=>({pose:p.pose,color:p.color,
+    col:p.col,row:p.row,rot:p.rot,choiceIdx:p.choiceIdx,cat:p.cat||null})):null;
+  if(lv.mode==='choose'){
+    // 还没选猫、或已选猫已放下（可换猫重摆）：按候选猫全集搜
+    const alternatives=(!S.cats.length||S.cats[0].placed)
+      ?lv.choices.map((ch,ci)=>[{pose:ch.pose,color:ch.color,choiceIdx:ci}])
+      :[[{pose:S.cats[0].pose,color:S.cats[0].color,cat:S.cats[0]}]];
+    return toGhosts(bestCompletion(lv,[],alternatives,false,dx)
+                 ||bestCompletion(lv,[],alternatives,true,dx));
+  }
+  const unplaced=S.cats.filter(c=>!c.placed);
+  if(unplaced.length&&unplaced.length<S.cats.length){
+    const fixed=S.cats.filter(c=>c.placed).map(c=>{
+      const fit=catScoreFit(c);
+      return {pose:c.pose,cells:catCells(c),
+        adj:Math.round(fit/100*CAT_POSES[c.pose].target),fit};
+    });
+    const bestFixed=bestCompletion(lv,fixed,
+      [unplaced.map(c=>({pose:c.pose,color:c.color,cat:c}))],false,dx);
+    // 已摆的猫不挡满分：只提示没摆的；挡死了就落到下面全猫重摆
+    if(bestFixed&&bestFixed.fitAvg>=levelCalib(S.level).fitBase-1e-9)
+      return toGhosts(bestFixed);
+  }
+  const alternatives=[S.cats.map(c=>({pose:c.pose,color:c.color,cat:c}))];
+  return toGhosts(bestCompletion(lv,[],alternatives,false,dx)
+               ||bestCompletion(lv,[],alternatives,true,dx));
+}
+function useHint(){
+  if(S.hintUsed||S.phase!=='place')return;
+  const ghosts=findHint();
+  if(!ghosts||!ghosts.length){toast('暂时没有安全的位置');return;}
+  S.hintUsed=true;
+  S.hintGhosts=ghosts.map(g=>({...g,until:Infinity})); // 常驻到放对为止
+  audio();sfx.pop();
+  toast(ghosts[0].choiceIdx>=0&&!S.cats.length?'试试发光的那只猫，放到发光的位置'
+    :ghosts.some(g=>g.cat&&g.cat.placed)?'照发光的位置调整猫'
+    :ghosts.length>1?'两只猫都放到发光的位置':'放到发光的位置试试',2200);
+  renderBottom();
+}
+/* 猫放到幽灵位置上（占格完全一致）才清除对应幽灵，放错保留继续引导 */
+function clearGhostIfMatched(cat){
+  const cells=new Set(catCells(cat).map(c=>c.join(',')));
+  S.hintGhosts=S.hintGhosts.filter(g=>{
+    if(g.cat!==cat)return true;
+    const gc=shapeOf(g,g.rot).cells.map(([x,y])=>(g.col+x)+','+(g.row+y));
+    return !(gc.length===cells.size&&gc.every(k=>cells.has(k)));
+  });
+}
+
+/* ============ 主循环 ============ */
+let lastT=performance.now(),heartAcc=0,zzzAcc=0;
+function frame(now){
+  resize(); // 舞台尺寸与缓存不一致就先重算，绘制永不使用过期变换（无变化时直接返回）
+  const dt=Math.min(.05,(now-lastT)/1000);lastT=now;
+  // 动画推进
+  if(S.revealAnim){const a=S.revealAnim;a.t+=dt*2.4;
+    S.revealP=lerp(a.from,a.to,ease(clamp(a.t,0,1)));
+    if(a.t>=1){S.revealAnim=null;if(a.to===1)setPhase('place');}}
+  if(S.coverAnim){const a=S.coverAnim;a.t+=dt*2.6;
+    S.coverTop=lerp(a.from,a.to,ease(clamp(a.t,0,1)));
+    if(a.t>=1)S.coverAnim=null;}
+  if(S.pushAnim){S.pushT+=dt*1.7;if(S.pushT>=1){S.pushT=1;S.pushAnim=null;}}
+  /* 被子拖动平滑：被沿以速度上限逼近手指映射的目标位置，永不超前手指；
+     松手时直接落到目标位置结算（见 inputEnd），结算位置与手指预期一致。 */
+  if(S.drag&&S.drag.type==='cover'){
+    const target=S.drag.targetTop;
+    let step=(target-S.coverTop)*(1-Math.exp(-dt*22));
+    step=clamp(step,-COVER_MAX_SPEED*dt,COVER_MAX_SPEED*dt);
+    S.coverTop+=step;
+    if(Math.abs(target-S.coverTop)<.15)S.coverTop=target;
+  }
+  if(S.drag&&S.drag.type==='reveal'){
+    const target=S.drag.targetP,span=BLANKET_FOOT_TOP-BLANKET_TOP0;
+    let step=(target-S.revealP)*(1-Math.exp(-dt*22));
+    step=clamp(step,-COVER_MAX_SPEED*dt/span,COVER_MAX_SPEED*dt/span);
+    S.revealP+=step;
+    if(Math.abs(target-S.revealP)<.001)S.revealP=target;
+  }
+  updateFlip(now);
+  updateRoamers(now,dt);
+  for(const cat of S.cats)if(cat.floofUntil&&now>=cat.floofUntil){ // 炸毛结束：抖抖毛恢复
+    cat.floofUntil=0;cat.shakeT=1;
+    if(cat.pendingHome){cat.pendingHome=false; // 定住位置不合法：滑回待放位
+      const cell=findStayCell(cat,cat.homeCol,cat.homeRow);
+      cat.col=cell[0];cat.row=cell[1];syncCat(cat);}
+  }
+  if(S.hintGhosts.length&&S.hintGhosts.some(g=>now>g.until)){
+    S.hintGhosts=S.hintGhosts.filter(g=>now<=g.until);renderBottom();}
+  if(S.phase==='reveal'&&S.revealP>.55&&!S.coldDone)triggerCold(); // 身体露出的瞬间冻到
+  for(const cat of S.cats){
+    if(cat.spinT!=null&&cat.spinT<1)cat.spinT=Math.min(1,cat.spinT+dt*3.4);
+    if(cat.shakeT>0)cat.shakeT=Math.max(0,cat.shakeT-dt*2.6);
+  }
+  // 被打飞的猫：抛物线飞回落点，落地后待重新放置
+  for(const cat of S.cats)if(cat.fly){
+    const f=cat.fly;f.t+=dt/f.dur;
+    if(f.t>=1){cat.fly=null;cat.x=cat.tx;cat.y=cat.ty;cat.shakeT=1;
+      toast('猫被打飞了，重新把它放好（避开红格）',2200);renderBottom();}
+    else{cat.x=lerp(f.fromX,f.toX,f.t);
+      cat.y=lerp(f.fromY,f.toY,f.t)-Math.sin(f.t*Math.PI)*95;}
+  }
+  // 猫跟随（液体滞后感）
+  for(const cat of S.cats){
+    if(cat.fly)continue;
+    const k=S.drag&&S.drag.cat===cat?.34:.16;
+    const nx=lerp(cat.x,cat.tx,k),ny=lerp(cat.y,cat.ty,k);
+    cat.vx=(nx-cat.x)/Math.max(dt,.001);cat.vy=(ny-cat.y)/Math.max(dt,.001);
+    cat.x=nx;cat.y=ny;
+  }
+  // 计时与温度
+  if(S.phase==='place')S.elapsed=(now-S.startAt)/1000;
+  const warm=(S.phase==='place')?liveWarmth():0; // 只驱动呼噜/爱心，不显示数字
+  setPurr(S.phase==='place'?clamp((warm-42)/58,0,1):0);
+  // 爱心粒子
+  heartAcc+=dt*(warm>55?(warm-45)/9:0);
+  while(heartAcc>1){heartAcc-=1;
+    const c=S.cats.find(c=>c.placed)||S.cats[0];
+    if(c)spawnHearts(c.x,c.y-16,1);}
+  // Zzz
+  zzzAcc+=dt;
+  if(zzzAcc>1.6){zzzAcc=0;
+    const p=currentPose(now);S.zzz.push({x:p.head[0]+26,y:p.head[1]-18,life:2.2});}
+  for(const z of S.zzz){z.life-=dt;z.y-=dt*15;z.x+=dt*7;}
+
+  /* ---- 绘制 ---- */
+  ctx.setTransform(view.dpr,0,0,view.dpr,0,0);
+  ctx.fillStyle='#141838';ctx.fillRect(0,0,cv.width/view.dpr,cv.height/view.dpr);
+  ctx.translate(view.ox,view.oy);ctx.scale(view.s,view.s);
+  if(S.shake>0){ctx.translate((Math.random()-.5)*S.shake,(Math.random()-.5)*S.shake);
+    S.shake=Math.max(0,S.shake-dt*26);}
+  drawBed(now);
+  drawGrid(now);
+  drawPerson(now);
+  drawCellOverlay(now);
+  drawWarning(now);
+  drawGhost(now);
+  drawPreview(now);
+  const stripResting=S.phase==='place'&&S.coverTop>=BLANKET_FOOT_TOP-2;
+  if(stripResting)drawBlanket(now);              // 折被卷躺在床尾延伸区，猫在网格里等
+  if(S.phase==='place'||S.phase==='settled')
+    for(const cat of S.cats)drawCatShape(cat,now);
+  drawAdjHearts(now);
+  if(!stripResting)drawBlanket(now);             // 盖上时猫可完全盖住，人头露在被沿上方；掀被前不透任何红区/标签
+  if(S.phase==='reveal') // 被沿掀过猫身的猫定格炸毛；还在被窝里的只有隆起
+    for(const cat of S.cats)if(cat.exposed)drawCatShape(cat,now);
+  drawGenericShadow(now); // 选猫关：通用猫影定格等选猫
+  // Zzz
+  ctx.font='700 15px "Noto Sans SC",sans-serif';ctx.textAlign='center';
+  for(const z of S.zzz){if(z.life<=0)continue;
+    ctx.fillStyle=`rgba(190,200,255,${clamp(z.life/2.2,0,1)*.9})`;
+    ctx.fillText('z',z.x,z.y);}
+  S.zzz=S.zzz.filter(z=>z.life>0);
+  drawParticles(dt);
+  requestAnimationFrame(frame);
+}
+
+/* ============ 防长按选中 + 输入层（以微信 WKWebView 为准） ============
+   根因复盘（2026-12-25 iOS 微信分享链接实测：选完猫拖不动 +「搜一搜/翻译」菜单）：
+   1) 旧版只有 CSS user-select/touch-callout + pointerdown/touchmove 的 preventDefault，
+      从未拦 touchstart。微信长按菜单/文本选中在 touchstart 触摸序列上判定，
+      CSS 与 pointer 事件都挡不住它；菜单一出，WKWebView 派发 pointercancel/touchcancel，
+      旧 pointercancel 处理直接清掉长按计时，拖动永远进不去。
+   2) 旧版长按计时内手指移动超过 14 逻辑单位（约 11 CSS px）就取消按压且不给反馈。
+      真机手指长按必然微移、或按住就想拖，都会在 240~280ms 计时到点前被取消，
+      之后怎么移都不动；桌面鼠标模拟按得纹丝不动，所以此前模拟验证全过、真机全挂。
+   3) 旧版拖动只走 Pointer Events，单通道被微信取消即全灭，无 touch 兜底。
+   修复：touchstart/move/end 全程 passive:false + preventDefault（面板滚动区除外）；
+   touch 与 pointer 双通道喂同一状态机，任一通道被取消、另一通道还活着就继续拖；
+   长按容忍微移，移动超约一格直接进入拖动而不是取消。 */
+for(const ev of['contextmenu','selectstart','dragstart','gesturestart','gesturechange'])
+  document.addEventListener(ev,e=>e.preventDefault(),{passive:false});
+document.addEventListener('selectionchange',()=>{ // 万一仍被选中，立刻清掉选区
+  const sel=document.getSelection&&document.getSelection();
+  if(sel&&sel.rangeCount&&!sel.isCollapsed)sel.removeAllRanges();
+});
+/* 面板滚动区豁免（含面板内的按钮/关卡卡片）：旧版把按钮排除在豁免外，
+   选关卡片全是按钮，手指落在卡片上 touchstart/move 就被 preventDefault，
+   15 关列表根本滑不动、下面的关卡看不见也点不到。现在整个面板豁免，
+   走原生滚动+原生 click：滑动时浏览器自动取消 click 不会误进关，
+   点按卡片正常进关。面板外（游戏舞台）拦截不变，防长按选中照旧；
+   面板内靠全局 user-select/touch-callout + contextmenu 拦截防长按菜单。 */
+const inSheetScroll=t=>!!(t&&t.closest&&t.closest('.overlay .sheet'));
+let btnTouch=null; // 按钮 touchstart 被拦后浏览器不再派 click，touchend 手工补发
+document.addEventListener('touchstart',e=>{
+  if(inSheetScroll(e.target))return; // 结算/菜单面板保留滚动
+  e.preventDefault(); // 关键一步：拦住微信长按菜单/选中/放大镜的判定序列
+  const btn=e.target.closest?e.target.closest('button'):null;
+  if(btn&&e.changedTouches.length===1){const tc=e.changedTouches[0];
+    btnTouch={btn,x:tc.clientX,y:tc.clientY,at:performance.now()};}
+},{passive:false});
+document.addEventListener('touchmove',e=>{
+  if(inSheetScroll(e.target))return;
+  e.preventDefault(); // 防页面滚动/下拉刷新抢走拖动
+},{passive:false});
+document.addEventListener('touchend',e=>{
+  if(inSheetScroll(e.target))return;
+  e.preventDefault();
+  if(btnTouch&&e.changedTouches.length){
+    const tc=e.changedTouches[0],b=btnTouch;btnTouch=null;
+    if(Math.hypot(tc.clientX-b.x,tc.clientY-b.y)<16&&
+       performance.now()-b.at<800&&!b.btn.disabled)b.btn.click();
+  }
+},{passive:false});
+document.addEventListener('touchcancel',()=>{btnTouch=null;},{passive:false});
+
+/* ============ 游戏输入：touch 主通道 + pointer 双通道同一状态机 ============ */
+function toLogical(e){
+  const r=cv.getBoundingClientRect(); // 每次事件现取，禁止缓存 rect
+  const v=viewFor(r.width,r.height);   // 与绘制同一变换函数，布局刚变也对齐
+  return {x:(e.clientX-r.left-v.ox)/v.s,y:(e.clientY-r.top-v.oy)/v.s,
+          clientX:e.clientX,clientY:e.clientY};
+}
+function hitCat(pt){
+  // 热区外扩 22（长条猫只有 1 格宽，缩放后约 26 CSS px，旧外扩 12 太窄）；
+  // 同时认目标位 tx/ty 与绘制位 x/y（跟随滞后时点在看得见的猫身上也能命中）
+  for(let i=S.cats.length-1;i>=0;i--){const c=S.cats[i];if(c.fly)continue;const sh=shapeOf(c);
+    const hw=sh.cols*GRID.cell/2+22,hh=sh.rows*GRID.cell/2+22;
+    if((Math.abs(pt.x-c.tx)<hw&&Math.abs(pt.y-c.ty)<hh)||
+       (Math.abs(pt.x-c.x)<hw&&Math.abs(pt.y-c.y)<hh))return c;}
+  return null;
+}
+function dragCatTo(pt){
+  const d=S.drag;if(!d||d.type!=='cat')return;
+  d.moved=Math.max(d.moved,dist(pt.x,pt.y,d.startX,d.startY));
+  const cat=d.cat,sh=shapeOf(cat);
+  const col=clamp(Math.round((pt.x-d.grabDX-GRID.x)/GRID.cell),0,GRID.cols-sh.cols);
+  const row=clamp(Math.round((pt.y-d.grabDY-GRID.y)/GRID.cell),0,GRID.rows-sh.rows);
+  if(col!==cat.col||row!==cat.row){ // 整形吸附格子
+    cat.col=col;cat.row=row;syncCat(cat);
+    blip(520,520,.04,'sine',.018);
+  }
+}
+function activateDrag(press){
+  if(S.press!==press)return;
+  S.press=null;
+  const cat=press.cat,sh=shapeOf(cat),pt=press.lastPt;
+  const w=sh.cols*GRID.cell,h=sh.rows*GRID.cell;
+  S.drag={type:'cat',cat,prev:press.prev,moved:press.moved,startX:pt.x,startY:pt.y,
+    // 抓取偏移按按下点算（钳制在猫身范围内）：猫跟随手指的位移量，
+    // 长按期间手指微移/按住即拖时猫都贴着手指走，不拖长尾巴也不跳位
+    grabDX:clamp(press.startX-(cat.tx-w/2),0,w),
+    grabDY:clamp(press.startY-(cat.ty-h/2),0,h)};
+  dragCatTo(pt);
+  if(navigator.vibrate)navigator.vibrate(15);
+  blip(520,760,.1,'sine',.08); // 抬起反馈
+}
+let activeInput=null; // {ids:{touch?,pointer?},cancelled:Set} 双通道去重与取消兜底
+let lastCoverHintAt=0;
+function coverHintToast(msg){
+  const now=performance.now();
+  if(now-lastCoverHintAt>1600){lastCoverHintAt=now;toast(msg);}
+}
+/* 盖被映射（纯函数）：手指上拖位移（屏幕 px）-> 被子上沿目标位置（逻辑坐标）。
+   基线 1:1——被沿在屏幕上走的距离与手指相同；理想位置附近 ±MAGNET_RANGE_PX
+   是磁吸区，增益降到 MAGNET_PULL 形成停顿，理想点处被沿与手指精确对齐；
+   越过理想线增益只有 COVER_RESIST，蒙头必须 deliberate 多拖一大段。 */
+function coverTargetTop(d,clientY,scale){
+  const upPx=d.startClientY-clientY;
+  const idealUpPx=(d.startTop-d.snapTop)*scale;
+  let effUpPx;
+  if(upPx<=idealUpPx-MAGNET_RANGE_PX)
+    effUpPx=upPx+MAGNET_RANGE_PX*(1-MAGNET_PULL);       // 1:1 区（常数小偏移来自磁吸）
+  else if(upPx<=idealUpPx)
+    effUpPx=idealUpPx+(upPx-idealUpPx)*MAGNET_PULL;     // 磁吸停顿区
+  else
+    effUpPx=idealUpPx+(upPx-idealUpPx)*COVER_RESIST;    // 越线阻力区
+  return {top:clamp(d.startTop-effUpPx/scale,64,BLANKET_FOOT_TOP),
+          upPx,armed:upPx>=COVER_ARM_PX,
+          magnet:Math.abs(upPx-idealUpPx)<=MAGNET_RANGE_PX};
+}
+function coverDragTo(clientY){
+  const d=S.drag;if(!d||d.type!=='cover')return;
+  const r=coverTargetTop(d,clientY,view.s||1);
+  d.up=r.upPx;d.armed=r.armed;d.targetTop=r.top; // 未越过门槛不算盖被，松手弹回不结算
+  if(r.magnet&&!d.magnet&&navigator.vibrate)navigator.vibrate(12); // 吸入理想位置的触感
+  d.magnet=r.magnet;
+}
+/* 掀被同样 1:1：手指下滑多少屏幕像素，被沿在屏幕上就下移多少 */
+function revealDragTo(clientY){
+  const d=S.drag;if(!d||d.type!=='reveal')return;
+  const downPx=clientY-d.startClientY;
+  d.down=downPx;
+  if(!d.locked){ // 只认下滑掀被：先上移的拖动，本次不触发
+    if(downPx>10)d.locked='down';
+    else if(downPx<-14)d.locked='none';
+  }
+  if(d.locked==='down'){
+    const top=BLANKET_TOP0+downPx/(view.s||1);
+    d.targetP=clamp((top-BLANKET_TOP0)/(BLANKET_FOOT_TOP-BLANKET_TOP0),0,1);
+  }
+}
+/* 触摸优先级（防误触核心）：
+   - 起点在猫身上永远只处理猫——哪怕猫就停在床尾网格边上；
+   - 盖被只能从床尾延伸区的折被卷开始上拖（卷与被面连成一体，就是手柄）；
+   - 掀被按住被子本体下滑，此时猫还在被子下未激活、选猫卡是禁用占位。 */
+function inputStart(pt,kind,id){
+  if(activeInput){ // 第二通道只登记不重复触发；同通道第二根手指忽略
+    if(!(kind in activeInput.ids))activeInput.ids[kind]=id;
+    return;
+  }
+  activeInput={ids:{[kind]:id},cancelled:new Set()};
+  audio();
+  if(S.phase==='reveal'&&!S.revealAnim){
+    if(pt.x>=40&&pt.x<=360&&pt.y>=BLANKET_TOP0-20&&pt.y<=BLANKET_TOP0+BLANKET_LEN+10)
+      S.drag={type:'reveal',startClientY:pt.clientY,down:0,locked:null,targetP:S.revealP};
+    else if(pt.y>BLANKET_TOP0+BLANKET_LEN+10)
+      coverHintToast('按住被子往下滑掀开它 ↓');
+  }else if(S.phase==='place'){
+    const cat=hitCat(pt); // 猫优先：起点在猫身上永远只处理猫
+    if(cat&&performance.now()<(cat.floofUntil||0))return; // 炸毛僵住中，等它抖完毛
+    if(cat){
+      S.selected=cat;
+      const press={cat,at:performance.now(),startX:pt.x,startY:pt.y,lastPt:pt,moved:0,
+        prev:{col:cat.col,row:cat.row,rot:cat.rot,placed:cat.placed},timer:0};
+      press.timer=setTimeout(()=>activateDrag(press),LONG_MS); // 长按进入拖动
+      S.press=press;
+      blip(600,700,.06,'sine',.04);
+    }else if(pt.x>=40&&pt.x<=360&&pt.y>=494){
+      // 床尾延伸区的折被卷（触摸区略向上扩到网格底边，猫优先已排除误触）
+      if(allPlaced()){
+        S.coverAnim=null; // 弹回途中也能重新抓住被子卷
+        const snapTop=idealBlanketTop(S.cats.map(c=>catCells(c)),scorePoses(LEVELS[S.level],pushDx())).top;
+        S.drag={type:'cover',startClientY:pt.clientY,startTop:S.coverTop,
+                up:0,armed:false,magnet:false,snapTop,targetTop:S.coverTop};
+      }else coverHintToast('先把猫摆好，再上拖被子卷盖被');
+      S.lastPersonTap=performance.now();
+    }else if(allPlaced()&&pt.y>=428){
+      coverHintToast('盖被子请上拖床尾的被子卷 ↑');
+      S.lastPersonTap=performance.now();
+    }else{
+      const now=performance.now();
+      if(now-S.lastPersonTap<340&&pt.y<440)doPush(); // 双击人轻推保留
+      S.lastPersonTap=now;
+    }
+  }
+}
+function inputMove(pt,kind,id){
+  if(!activeInput||activeInput.ids[kind]!==id)return;
+  if(S.press){ // 长按计时内：容忍手指微移，绝不取消；移超约一格=明确要拖，直接拖
+    S.press.lastPt=pt;
+    S.press.moved=Math.max(S.press.moved,dist(pt.x,pt.y,S.press.startX,S.press.startY));
+    if(S.press.moved>PRESS_PROMOTE){
+      clearTimeout(S.press.timer);
+      activateDrag(S.press);
+      dragCatTo(pt);
+    }
+    return;
+  }
+  if(!S.drag)return;const d=S.drag;
+  if(d.type==='reveal')revealDragTo(pt.clientY);
+  else if(d.type==='cat')dragCatTo(pt);
+  else if(d.type==='cover')coverDragTo(pt.clientY); // 只认纵向位移（屏幕 px）
+}
+function inputEnd(pt,kind,id){
+  if(!activeInput||activeInput.ids[kind]!==id)return;
+  activeInput=null; // 第一路 end 即收尾，第二路 end 因已清空而忽略
+  if(S.press){ // 短按（长按触发前松手、位移小）= 旋转90°
+    const press=S.press;clearTimeout(press.timer);S.press=null;
+    if(performance.now()-press.at<LONG_MS&&press.moved<18)rotateCat(press.cat);
+    return;
+  }
+  if(S.drag&&S.drag.type==='cover'){
+    coverDragTo(pt.clientY);          // 以松手位置判定门槛
+    S.coverTop=S.drag.targetTop;      // 结算位置=手指映射位置，不带平滑滞后
+  }
+  if(S.drag&&S.drag.type==='reveal'){
+    revealDragTo(pt.clientY);
+    S.revealP=S.drag.targetP;
+  }
+  endDrag();
+}
+function cancelInputState(){ // 触摸被系统真正抢走：回滚到按压前，不误放猫、不误计压人
+  if(S.press){clearTimeout(S.press.timer);S.press=null;}
+  if(!S.drag)return;const d=S.drag;S.drag=null;
+  if(d.type==='cat'){
+    const cat=d.cat;
+    cat.col=d.prev.col;cat.row=d.prev.row;cat.rot=d.prev.rot;cat.placed=d.prev.placed;
+    syncCat(cat);
+    toast('拖动被打断了，再按住猫拖一次');
+  }else if(d.type==='cover'){
+    S.coverTop=d.startTop;renderBottom(); // 被系统抢走：被子回床尾，不结算
+  }else if(d.type==='reveal'){
+    S.revealAnim={from:S.revealP,to:0,t:0};renderBottom();
+  }
+}
+function inputCancel(kind,id){
+  if(!activeInput||activeInput.ids[kind]!==id)return;
+  activeInput.cancelled.add(kind);
+  // 双通道只死一路（如微信菜单取消 pointer、touch 还活着）：继续拖，不收尾
+  if(activeInput.cancelled.size<Object.keys(activeInput.ids).length)return;
+  activeInput=null;
+  cancelInputState();
+}
+addEventListener('blur',()=>{activeInput=null;cancelInputState();});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){activeInput=null;cancelInputState();}
+});
+/* touch 通道（微信 WKWebView / iOS / Android 主通道） */
+cv.addEventListener('touchstart',e=>{
+  e.preventDefault();
+  const tc=e.changedTouches[0];
+  if(tc)inputStart(toLogical(tc),'touch',tc.identifier);
+},{passive:false});
+addEventListener('touchmove',e=>{
+  if(!activeInput||!('touch' in activeInput.ids))return;
+  for(const tc of e.changedTouches)
+    if(tc.identifier===activeInput.ids.touch)inputMove(toLogical(tc),'touch',tc.identifier);
+},{passive:false});
+addEventListener('touchend',e=>{
+  if(!activeInput||!('touch' in activeInput.ids))return;
+  for(const tc of e.changedTouches)
+    if(tc.identifier===activeInput.ids.touch)inputEnd(toLogical(tc),'touch',tc.identifier);
+},{passive:false});
+addEventListener('touchcancel',e=>{
+  if(!activeInput||!('touch' in activeInput.ids))return;
+  for(const tc of e.changedTouches)
+    if(tc.identifier===activeInput.ids.touch)inputCancel('touch',tc.identifier);
+},{passive:false});
+/* pointer 通道（桌面鼠标/笔；触摸设备上与 touch 双通道兜底） */
+cv.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  try{cv.setPointerCapture(e.pointerId);}catch(_){} // WKWebView 可能抛错，touch 通道不受影响
+  inputStart(toLogical(e),'pointer',e.pointerId);
+});
+addEventListener('pointermove',e=>{
+  if(!activeInput||activeInput.ids.pointer!==e.pointerId)return;
+  e.preventDefault();
+  inputMove(toLogical(e),'pointer',e.pointerId);
+});
+addEventListener('pointerup',e=>{
+  if(!activeInput||activeInput.ids.pointer!==e.pointerId)return;
+  e.preventDefault();
+  inputEnd(toLogical(e),'pointer',e.pointerId);
+});
+addEventListener('pointercancel',e=>{
+  if(!activeInput||activeInput.ids.pointer!==e.pointerId)return;
+  e.preventDefault();
+  inputCancel('pointer',e.pointerId);
+});
+function endDrag(){
+  if(!S.drag)return;const d=S.drag;S.drag=null;
+  if(d.type==='reveal'){
+    if(S.revealP>.42){S.revealAnim={from:S.revealP,to:1,t:0};sfx.whoosh();}
+    else S.revealAnim={from:S.revealP,to:0,t:0}; // 短拖弹回，不误掀
+    renderBottom();
+  }else if(d.type==='cat'){
+    const cat=d.cat,ev=placementEval(cat);
+    if(!ev.valid){ // 压躯体/重叠：松手弹回
+      cat.col=d.prev.col;cat.row=d.prev.row;cat.rot=d.prev.rot;cat.placed=d.prev.placed;
+      syncCat(cat);
+      toast(ev.overlap>0?'和另一只猫重叠了':'灰格是人身子，放不下');
+      blip(240,180,.16,'triangle',.07);
+    }else{
+      cat.placed=true;
+      clearGhostIfMatched(cat); // 放到幽灵位置才清除，放错幽灵保留
+      const movedCell=d.prev.col!==cat.col||d.prev.row!==cat.row||d.prev.rot!==cat.rot;
+      const normFit=catScoreFit(cat)/levelCalib(S.level).fitBase*100; // 按本关最优解归一化
+      if(ev.face>0&&movedCell)registerDangerPress('压到脸了');
+      else if(ev.belly>0&&movedCell)registerDangerPress('踩到肚子了');
+      else if(normFit>=92){spawnHearts(cat.x,cat.y-18,5);sfx.pop();}
+      else if(normFit>=70)sfx.pop();
+    }
+    renderBottom();
+  }else if(d.type==='cover'){
+    // 防误结算：没越过距离门槛（短拖/点按被子卷）被子弹回床尾，绝不结算
+    if(d.armed&&S.coverTop<=458)settle();
+    else{S.coverAnim={from:S.coverTop,to:BLANKET_FOOT_TOP,t:0};
+      toast(d.up>8?'拖得不够，被子弹回去了——按住被子卷往上拖一大截'
+                 :'按住床尾的被子卷，往上拖盖被子');
+      renderBottom();}
+  }
+}
+function doPush(){
+  if(S.phase!=='place')return;
+  if(S.pushLeft<=0){toast('已经推过一次了');return;}
+  // 人占格横移一列；猫挡着就推不动（不消耗次数）
+  const lv=LEVELS[S.level],dx=lv.pose.hip[0]>200?-GRID.cell:GRID.cell;
+  const occs=scorePoses(lv,dx).map(p=>occupancy(p));
+  for(const cat of S.cats)if(cat.placed)
+    if(catCells(cat).some(([c,r])=>occs.some(o=>o[r][c]!=='.'))){
+      toast('猫挡着，推不动他');return;
+    }
+  S.pushLeft--;S.pushAnim=true;audio();blip(200,320,.3,'triangle',.08);
+  toast('轻轻推了他一下，挪了一格');
+}
+function rotateCat(cat){
+  const prev={col:cat.col,row:cat.row,rot:cat.rot};
+  const prevEv=placementEval(cat),sh0=shapeOf(cat);
+  const cx=cat.col+sh0.cols/2,cy=cat.row+sh0.rows/2; // 绕猫中心原地转
+  cat.rot=(cat.rot+1)%4;
+  const sh=shapeOf(cat);
+  cat.col=clamp(Math.round(cx-sh.cols/2),0,GRID.cols-sh.cols);
+  cat.row=clamp(Math.round(cy-sh.rows/2),0,GRID.rows-sh.rows);
+  syncCat(cat);
+  const ev=placementEval(cat);
+  if(cat.placed&&!ev.valid){ // 转后不合法：抖动回退
+    cat.col=prev.col;cat.row=prev.row;cat.rot=prev.rot;syncCat(cat);
+    cat.shakeT=1;toast('转不过来，贴着人呢');blip(240,180,.16,'triangle',.07);
+    return;
+  }
+  cat.spinT=0;sfx.pop();
+  if(cat.placed)clearGhostIfMatched(cat);
+  if(cat.placed&&(ev.face>0||ev.belly>0)&&prevEv.face===0&&prevEv.belly===0)
+    registerDangerPress(ev.face>0?'压到脸了':'踩到肚子了');
+  renderBottom();
+}
+
+/* ============ 被窝窜猫（纯演出，不影响评分与判定） ============
+   掀被前：猫在被面下随机窜，隆起+爪印+偶尔停顿探头；人本身与活动红区
+   完全不透（drawPerson 裁剪 + drawWarning 只在摆放阶段）。
+   被沿掀过猫身的瞬间猫定住炸毛约0.8秒，抖完毛恢复；定住位置不在合法
+   待放格则滑回待放位。选猫关先窜一只通用猫影，选定后对应猫在原地炸毛。 */
+function initRoamers(){
+  const lv=LEVELS[S.level];
+  const mk=(cat,pose,color,i)=>({cat,pose,color,
+    x:140+i*110+Math.random()*40,y:250+Math.random()*150,
+    tx:0,ty:0,angle:Math.random()*6.28,state:'run',until:0,peek:0,
+    seed:Math.random()*9,paws:[],pawAt:0,frozen:false});
+  S.roamers=lv.mode==='choose'
+    ?[mk(null,'curl',1,0)]
+    :S.cats.map((c,i)=>mk(c,c.pose,c.color,i));
+  for(const r of S.roamers){roamTarget(r);if(r.cat)r.cat.exposed=false;}
+}
+function roamTarget(r){
+  r.tx=95+Math.random()*210;r.ty=195+Math.random()*250;
+}
+function catLegalStay(cat){ // 定住位置能不能就地当待放位：合法+不压脸肚子+不在红区+不与别猫重叠
+  const ev=placementEval(cat);
+  if(!ev.valid||ev.face>0||ev.belly>0||ev.overlap>0)return false;
+  const warn=new Set(warningCells().map(c=>c.join(',')));
+  if(catCells(cat).some(c=>warn.has(c.join(','))))return false;
+  const mine=new Set(catCells(cat).map(c=>c.join(',')));
+  return !S.cats.some(o=>o!==cat&&catCells(o).some(c=>mine.has(c.join(','))));
+}
+function findStayCell(cat,preferCol,preferRow){
+  const sh=shapeOf(cat),pc=cat.col,pr=cat.row;let best=[preferCol,preferRow],bd=1e9;
+  for(let c=0;c+sh.cols<=GRID.cols;c++)for(let r=0;r+sh.rows<=GRID.rows;r++){
+    cat.col=c;cat.row=r;
+    if(!catLegalStay(cat))continue;
+    const d=Math.hypot(c-preferCol,r-preferRow);
+    if(d<bd){bd=d;best=[c,r];}
+  }
+  cat.col=pc;cat.row=pr;return best;
+}
+function freezeRoamer(r,now){
+  r.frozen=true;r.peek=0;
+  if(r.cat){const cat=r.cat,sh=shapeOf(cat);
+    cat.col=clamp(Math.round((r.x-GRID.x)/GRID.cell-sh.cols/2),0,GRID.cols-sh.cols);
+    cat.row=clamp(Math.round((r.y-GRID.y)/GRID.cell-sh.rows/2),0,GRID.rows-sh.rows);
+    cat.x=cat.tx=r.x;cat.y=cat.ty=r.y;cat.exposed=true;
+    cat.floofUntil=now+800;cat.pendingHome=!catLegalStay(cat);
+    blip(880,1320,.12,'sine',.06);
+  }
+}
+function updateRoamers(now,dt){
+  if(!S.roamers.length)return;
+  const top=blanketGeom().top;
+  for(const r of S.roamers){
+    for(const pw of r.paws)pw.life-=dt;
+    r.paws=r.paws.filter(pw=>pw.life>0);
+    if(r.frozen){ // 往回盖住它：重新钻回被窝继续窜
+      if(S.phase==='reveal'&&top<r.y-36){r.frozen=false;r.state='pause';r.until=now+400;
+        if(r.cat){r.cat.exposed=false;r.cat.floofUntil=0;r.cat.pendingHome=false;}}
+      continue;
+    }
+    if(S.phase!=='reveal')continue;
+    if(top>r.y-14){freezeRoamer(r,now);continue;} // 被沿掀过猫身：定住炸毛
+    if(r.state==='pause'){
+      r.peek=Math.min(1,r.peek+dt*3);
+      if(now>r.until){r.state='run';roamTarget(r);}
+      continue;
+    }
+    r.peek=Math.max(0,r.peek-dt*4);
+    const dx=r.tx-r.x,dy=r.ty-r.y,d=Math.hypot(dx,dy);
+    if(d<14){ // 到点了：偶尔停顿探头，不然换个方向继续窜
+      if(Math.random()<.45){r.state='pause';r.until=now+800+Math.random()*1000;}
+      else roamTarget(r);
+      continue;
+    }
+    r.angle=Math.atan2(dy,dx);
+    const sp=105+Math.sin(now/700+r.seed)*35;
+    r.x+=dx/d*sp*dt;r.y+=dy/d*sp*dt;
+    if(now>r.pawAt){r.pawAt=now+170;
+      r.paws.push({x:r.x-Math.cos(r.angle)*16,y:r.y-Math.sin(r.angle)*16,
+        life:1.15,side:(r.paws.length%2?1:-1)});}
+  }
+}
+function roamSize(r){
+  return r.pose==='loaf'?[47,33]:r.pose==='long'?[50,24]
+    :r.pose==='ell'?[39,35]:[35,31];
+}
+function drawRoamBulges(now){ // 被面隆起：猫形剪影在被子下窜（已在被子裁剪区内）
+  for(const r of S.roamers){
+    for(const pw of r.paws){ // 爪印小动效：踩过的被面留一串浅印
+      const a=clamp(pw.life/1.15,0,1);
+      ctx.fillStyle=`rgba(120,50,25,${.34*a})`;
+      ctx.beginPath();ctx.ellipse(pw.x+pw.side*7,pw.y,5.5,4.2,r.angle,0,7);ctx.fill();
+      for(let i=-1;i<=1;i++){ctx.beginPath();
+        ctx.arc(pw.x+pw.side*7+i*4.6,pw.y-5.5,1.7,0,7);ctx.fill();}
+    }
+    if(r.frozen)continue;
+    const [rx,ry]=roamSize(r);
+    const wig=r.state==='run'?Math.sin(now/95+r.seed*7)*3.2:0;
+    const bx=r.x-Math.sin(r.angle)*wig,by=r.y+Math.cos(r.angle)*wig;
+    const lift=1+r.peek*.22+(r.state==='run'?Math.sin(now/130+r.seed)*.05:0);
+    ctx.save();ctx.translate(bx,by);ctx.rotate(r.state==='run'?r.angle*.35:0);
+    ctx.fillStyle='rgba(90,35,15,.34)'; // 隆起投影
+    ctx.beginPath();ctx.ellipse(5,7,rx,ry*lift,0,0,7);ctx.fill();
+    const g=ctx.createRadialGradient(-rx*.3,-ry*.45,6,0,0,rx*1.25);
+    g.addColorStop(0,'rgba(255,214,170,.62)');
+    g.addColorStop(.65,'rgba(255,190,140,.34)');
+    g.addColorStop(1,'rgba(255,190,140,0)');
+    ctx.fillStyle=g; // 被面被顶起的高光隆起
+    ctx.beginPath();ctx.ellipse(0,0,rx,ry*lift,0,0,7);ctx.fill();
+    // 头+耳朵的隆起（停顿探头时更明显）
+    const hx=rx*.52,hy=-ry*.34-r.peek*7;
+    ctx.fillStyle=`rgba(255,208,165,${.52+r.peek*.32})`;
+    ctx.beginPath();ctx.arc(hx,hy,15+r.peek*4,0,7);ctx.fill();
+    for(const sd of[-1,1]){ctx.beginPath();
+      ctx.moveTo(hx+sd*11,hy-9);ctx.lineTo(hx+sd*14,hy-21-r.peek*5);ctx.lineTo(hx+sd*3,hy-13);
+      ctx.closePath();ctx.fill();}
+    // 尾巴隆起左右甩
+    ctx.strokeStyle='rgba(255,200,150,.4)';ctx.lineWidth=9;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(-rx*.8,ry*.3);
+    ctx.quadraticCurveTo(-rx*1.15,ry*.1+Math.sin(now/160+r.seed)*8,
+      -rx*1.05,-ry*.35+Math.sin(now/160+r.seed)*11);ctx.stroke();
+    // 褶皱弧线
+    ctx.strokeStyle='rgba(120,50,25,.55)';ctx.lineWidth=3;
+    ctx.beginPath();ctx.ellipse(0,2,rx*.94,ry*lift*.94,0,Math.PI*1.08,Math.PI*1.92);ctx.stroke();
+    ctx.restore();
+  }
+}
+function drawGenericShadow(now){ // 选猫关：通用猫影定格炸毛，等玩家选猫
+  const r=S.roamers.find(r=>!r.cat&&r.frozen);
+  if(!r||S.cats.length)return;
+  if(S.phase!=='reveal'&&S.phase!=='place')return;
+  ctx.save();ctx.translate(r.x,r.y);
+  ctx.fillStyle='rgba(70,66,92,.88)';
+  for(let i=0;i<24;i++){const a=i/24*Math.PI*2; // 炸毛尖刺剪影
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a)*30-Math.sin(a)*6,Math.sin(a)*26+Math.cos(a)*6);
+    ctx.lineTo(Math.cos(a)*46,Math.sin(a)*40);
+    ctx.lineTo(Math.cos(a)*30+Math.sin(a)*6,Math.sin(a)*26-Math.cos(a)*6);
+    ctx.closePath();ctx.fill();}
+  ctx.beginPath();ctx.ellipse(0,0,34,29,0,0,7);ctx.fill();
+  for(const sd of[-1,1]){ctx.beginPath(); // 耳朵
+    ctx.moveTo(sd*20,-16);ctx.lineTo(sd*24,-34);ctx.lineTo(sd*7,-24);ctx.closePath();ctx.fill();}
+  ctx.fillStyle='#fff'; // 瞪圆的眼睛
+  for(const sd of[-1,1]){ctx.beginPath();ctx.arc(sd*11,-3,6,0,7);ctx.fill();
+    ctx.fillStyle='#2c2838';ctx.beginPath();ctx.arc(sd*11,-3,2.8,0,7);ctx.fill();
+    ctx.fillStyle='#fff';}
+  ctx.restore();
+}
+
+/* ============ 动态结算评语：按实际用的猫与实际表现生成 ============
+   禁止写死猫名/左右位置（旧版第6关用猫面包过关却评语说长条猫；
+   第10/13/15关写死猫在左/右）。场景短语 win 不含猫名，由这里拼实际猫。 */
+function catNouns(cats){
+  return [...new Set(cats.map(c=>CAT_POSES[c.pose].noun))].join('和');
+}
+function settleQuote(fit,bl,stars){
+  const lv=LEVELS[S.level],names=catNouns(S.cats);
+  const faceCats=S.cats.filter(c=>catFit(c).face>0);
+  const bellyCats=S.cats.filter(c=>catFit(c).belly>0);
+  if(bl.headCovered)return `被子把人头也盖住了，他闷在被窝里，${names}也睡不安稳。`;
+  if(bl.feetExposed)return `人的脚露在外面，半夜准冻醒——${names}这被子盖得偏了。`;
+  if(S.dangerPresses>=2)return `压了两次危险区，他彻底醒了，${names}只好装无辜。`;
+  if(faceCats.length)return `${catNouns(faceCats)}压着脸睡，人呼吸都困难。`;
+  if(bellyCats.length)return `${catNouns(bellyCats)}踩着肚子睡，人半夜准醒。`;
+  if(S.swingHits>=2)return `猫被打飞了好几回，人彻底醒了，${names}这一觉够呛。`;
+  if(S.swingHits===1)return `猫被打飞了一回，人惊醒过一次，${names}重新睡下了。`;
+  if(S.dangerPresses===1)return `中途压醒过他一回，他翻了个身，${names}赶紧贴好。`;
+  if(stars===3)return `${names}${lv.win}`;
+  if(stars===2)return fit<85?`${names}睡得不错，就是还能再贴紧一点。`
+    :bl.catCov<100?`${names}贴得挺紧，就是被子没盖严实。`
+    :`${names}睡得不错，盖被再稳一点就满分了。`;
+  if(stars===1)return fit<60?`${names}离人太远，取暖效果一般。`
+    :`${names}勉强睡下，还能再优化。`;
+  return `${names}这一觉睡得稀碎，重摆一次吧。`;
+}
+
+/* ============ 结算 ============ */
+function settle(){
+  S.phase='settled';S.coldUntil=0;renderBottom();syncHud();setPurr(0); // 盖好被子，恢复安稳睡脸
+  const {fit,bl,wakeScore,stars,face,belly}=computeScore();
+  S.stars[S.level]=Math.max(S.stars[S.level],stars);
+  sfx.whoosh();
+  for(const c of S.cats)spawnHearts(c.x,Math.min(c.y,S.coverTop+6),7,true);
+  const lv=LEVELS[S.level];
+  $('stars').innerHTML=[0,1,2].map(i=>i<stars?'<span class="lit">★</span>':'<span>★</span>').join('');
+  $('quote').textContent=settleQuote(fit,bl,stars);
+  const setBar=(bar,out,v)=>{$(bar).style.width='0';$(out).textContent=Math.round(v);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>$(bar).style.width=v+'%'));};
+  setBar('barFit','outFit',fit);setBar('barCat','outCat',bl.catCov);
+  setBar('barPerson','outPerson',bl.personScore);setBar('barWake','outWake',wakeScore);
+  $('nextBtn').textContent=S.level>=LEVELS.length-1?'看总成绩':'下一关 →';
+  $('nextBtn').onclick=nextHandler;
+  for(let i=0;i<stars;i++)sfx.star(i);
+  setTimeout(()=>$('settle').classList.add('show'),620);
+}
+
+/* ============ 按钮（小入口） ============ */
+$('restartBtn').onclick=()=>{audio();loadLevel(S.level);};
+$('replayBtn').onclick=()=>loadLevel(S.level);
+function nextHandler(){
+  if(S.level<LEVELS.length-1)loadLevel(S.level+1);
+  else{const total=S.stars.reduce((a,b)=>a+b,0),max=LEVELS.length*3;
+    $('stars').innerHTML='<span class="lit">★</span>';
+    $('quote').textContent=`${LEVELS.length}关睡完，共 ${total}/${max} 星。`+
+      (total>=max*.8?'猫已经把床过户到自己名下了。':total>=max*.53?'人猫共处，基本和谐。':'床位争夺战，明晚继续。');
+    $('nextBtn').textContent='从第 1 关再来';
+    $('nextBtn').onclick=()=>{loadLevel(0);$('nextBtn').onclick=nextHandler;};
+  }}
+$('nextBtn').onclick=nextHandler;
+$('soundBtn').onclick=()=>{
+  S.sound=!S.sound;$('soundBtn').textContent=S.sound?'♪ 声音开':'✕ 声音关';
+  if(!S.sound)setPurr(0);else audio();
+};
+/* 选关底部抽屉：打开时遮罩盖住整屏下方全部，抽屉升起约 85% 屏高；
+   关闭（✕/继续玩/点遮罩/下拉抽屉/Esc）只隐藏抽屉，不动当前关卡与进度，
+   只有点选关卡卡片才切关。列表滚动走原生滚动（触摸拦截已豁免面板），
+   滑动时浏览器取消 click，不会误进关。 */
+const gridWrap=$('gridWrap'),gridBox=$('gridBox');
+const menuEl=$('menu'),menuSheet=$('menuSheet'),drawerHead=$('drawerHead');
+let menuCloseTimer=0,drawerDrag=null;
+function updateGridFade(){ // 渐隐边缘：没滑到底时底部渐隐提示还能滑
+  const max=gridWrap.scrollHeight-gridWrap.clientHeight;
+  gridBox.classList.toggle('scrolled',gridWrap.scrollTop>4);
+  gridBox.classList.toggle('atbottom',max<=4||gridWrap.scrollTop>=max-4);
+}
+gridWrap.addEventListener('scroll',updateGridFade,{passive:true});
+function scrollCurrentIntoView(){ // 当前关卡滚到列表中间可见位置
+  const cur=$('levelGrid').querySelector('.cur');if(!cur)return;
+  const wr=gridWrap.getBoundingClientRect(),cr=cur.getBoundingClientRect();
+  gridWrap.scrollTop+=(cr.top-wr.top)-(wr.height-cr.height)/2;
+}
+function openMenu(){
+  clearTimeout(menuCloseTimer);drawerDrag=null;
+  $('menuCur').textContent='当前：'+LEVELS[S.level].name;
+  $('levelGrid').innerHTML=LEVELS.map((lv,i)=>
+    `<button data-lv="${i}" class="${i===S.level?'cur':''}"${i===S.level?' aria-current="true"':''}>${lv.name.split('·')[1]||lv.name}
+     <small>${'★'.repeat(S.stars[i])}${'☆'.repeat(3-S.stars[i])}</small>第 ${i+1} 关${i===S.level?' <span class="curtag">· 当前</span>':''}</button>`).join('');
+  $('levelGrid').querySelectorAll('[data-lv]').forEach(el=>
+    el.onclick=()=>loadLevel(+el.dataset.lv));
+  menuEl.classList.remove('closing','dragging');
+  menuSheet.style.transform='';menuEl.style.opacity='';
+  menuEl.classList.add('show');
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    menuEl.classList.add('open'); // 下一帧再加 open，升起动画才触发
+    scrollCurrentIntoView();updateGridFade();
+  }));
+}
+function closeMenu(){ // 直接关闭：保持当前关卡和当前进度，不重置
+  if(!menuEl.classList.contains('show'))return;
+  menuEl.classList.remove('dragging');menuEl.classList.add('closing');
+  requestAnimationFrame(()=>{
+    menuEl.classList.remove('open');
+    menuSheet.style.transform='';menuEl.style.opacity='';
+  });
+  clearTimeout(menuCloseTimer);
+  menuCloseTimer=setTimeout(()=>menuEl.classList.remove('show','closing'),360);
+}
+function resetMenu(){ // 切关时立即收起抽屉（无动画）
+  clearTimeout(menuCloseTimer);drawerDrag=null;
+  menuEl.classList.remove('show','open','closing','dragging');
+  menuSheet.style.transform='';menuEl.style.opacity='';
+}
+$('menuBtn').onclick=openMenu;
+$('menuClose').onclick=closeMenu;
+$('menuX').onclick=closeMenu;
+menuEl.addEventListener('click',e=>{if(e.target===menuEl)closeMenu();});
+/* 遮罩在面板外，全局 touch 拦截会 preventDefault 掉 click，touchend 补关闭 */
+menuEl.addEventListener('touchend',e=>{
+  if(e.target===menuEl){e.preventDefault();closeMenu();}
+},{passive:false});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&menuEl.classList.contains('show'))closeMenu();
+});
+/* 下拉抽屉关闭：只从抽屉头（把手/标题区）拖，列表区留给滚动选关。
+   拖过 90px 或快速下甩松手即关闭，不够则弹回。 */
+drawerHead.addEventListener('pointerdown',e=>{
+  if(e.target.closest('button'))return;
+  drawerDrag={id:e.pointerId,startY:e.clientY,dy:0,at:performance.now()};
+  menuEl.classList.add('dragging');
+  try{drawerHead.setPointerCapture(e.pointerId);}catch(_){}
+});
+drawerHead.addEventListener('pointermove',e=>{
+  if(!drawerDrag||e.pointerId!==drawerDrag.id)return;
+  drawerDrag.dy=Math.max(0,e.clientY-drawerDrag.startY);
+  menuSheet.style.transform=`translateY(${drawerDrag.dy}px)`;
+  menuEl.style.opacity=String(clamp(1-drawerDrag.dy/700,.35,1));
+});
+function endDrawerDrag(e){
+  if(!drawerDrag||e.pointerId!==drawerDrag.id)return;
+  const {dy,at}=drawerDrag;drawerDrag=null;
+  menuEl.classList.remove('dragging');
+  const vy=dy/Math.max(1,performance.now()-at); // px/ms
+  if(dy>90||(dy>36&&vy>.55))closeMenu();
+  else{menuSheet.style.transform='';menuEl.style.opacity='';} // 弹回
+}
+drawerHead.addEventListener('pointerup',endDrawerDrag);
+drawerHead.addEventListener('pointercancel',endDrawerDrag);
+$('hintBtn').onclick=()=>useHint();
+
+/* ============ 启动 ============ */
+resize();loadLevel(0);
+requestAnimationFrame(frame);
+setTimeout(resize,60);
+</script>
+</body>
+</html>

@@ -1294,9 +1294,7 @@ function drawPerson(now){
   }
   /* 掀被前看不到人的动作：除头外全部裁到初始被沿以下（被子盖住），
      举过被沿的手也藏住；拖动掀开时身体从被沿下逐段露出，接近掀完手才出现。 */
-  const revealClip=S.phase==='reveal';
-  if(revealClip){const clipY=lerp(BLANKET_TOP0,40,ease(clamp((S.revealP-.75)/.25,0,1)));
-    ctx.save();ctx.beginPath();ctx.rect(0,clipY,W,H-clipY);ctx.clip();}
+  const revealClip=false; // 2026-12-27 用户定：掀被前整个人直接展示，不再裁剪（头身分离难看）
   // 影子
   ctx.save();ctx.translate(5,7);ctx.globalAlpha=.16;
   polyline(p.legL,34,'#3a2c1c');polyline(p.legR,34,'#3a2c1c');

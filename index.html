@@ -266,8 +266,7 @@
   </div>
 </div>
 
-<script src="douyin-interact-bridge-sdk.js"></script>
-<script>if(typeof dy==='undefined'||!dy.deferFeedReady)window.dy={deferFeedReady:function(){return function(){};}};</script>
+<script>window.dy={deferFeedReady:function(){return function(){};}};</script>
 <script>
 const ready=dy.deferFeedReady();
 

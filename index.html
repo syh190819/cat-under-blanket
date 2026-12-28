@@ -1748,7 +1748,8 @@ function drawBlanket(now){
   ctx.fillStyle='rgba(40,20,10,.30)';rr(x+4,top+8,w,h,20);ctx.fill();
   if(ART.blanket){
     ctx.save();rr(x,top,w,h,20);
-    ctx.drawImage(ART.blanket,x,top,w,Math.max(h,w*ART.blanket.height/ART.blanket.width));
+    const _bh=Math.max(h,w*ART.blanket.height/ART.blanket.width);
+    ctx.drawImage(ART.blanket,0,0,ART.blanket.width,ART.blanket.height*h/_bh,x,top,w,h);
     ctx.restore();
   }else{
     const g=ctx.createLinearGradient(0,top,0,bottom);
@@ -1781,9 +1782,9 @@ function drawBlanket(now){
     for(let i=0;i<n;i++){
       const y=top+14+i*Math.max(8,(h-20)/n);
       if(y>bottom-6)break;
-      ctx.strokeStyle=`rgba(120,50,25,${.25+bunch*.3})`;ctx.lineWidth=4;
+      ctx.strokeStyle=`rgba(16,22,70,${.35+bunch*.35})`;ctx.lineWidth=5;
       ctx.beginPath();ctx.moveTo(x+16,y);ctx.quadraticCurveTo(x+w/2,y+7,x+w-16,y);ctx.stroke();
-      ctx.strokeStyle=`rgba(255,190,140,${.12+bunch*.16})`;ctx.lineWidth=2.4;
+      ctx.strokeStyle=`rgba(190,210,255,${.2+bunch*.25})`;ctx.lineWidth=2.6;
       ctx.beginPath();ctx.moveTo(x+16,y+4);ctx.quadraticCurveTo(x+w/2,y+11,x+w-16,y+4);ctx.stroke();
     }
   }
@@ -2061,7 +2062,6 @@ function drawCanvasUI(now){
   iconBtn(238,null,S.sound?'♪':'✕',false);
   if(S.phase==='place')iconBtn(278,'ui_hint','💡',S.hintUsed);
   iconBtn(356,'ui_menu','☰',false);
-  uiBtn(186,8,58,30,S.sound?'♪ 开':'✕ 关',false,false);
   // 底部提示
   const hl=hintLine();
   if(hl){ctx.fillStyle='rgba(24,20,54,.88)';ctx.fillRect(0,514,W,46);

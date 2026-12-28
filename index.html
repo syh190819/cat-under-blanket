@@ -206,7 +206,6 @@
   #cover .start{font-size:19px;font-weight:900;color:#3a2408;background:linear-gradient(180deg,#ffd98a,#ffb02e);
     padding:13px 44px;border-radius:999px;box-shadow:0 8px 28px rgba(255,176,46,.5);animation:pop 1.6s ease-in-out infinite alternate}
   #cover.hide{display:none}
-  header,#lvlTag,#bottom,#toast{display:none!important}
 </style>
 </head>
 <body>
@@ -2046,6 +2045,8 @@ function hintLine(){
 }
 function drawCanvasUI(now){
   const lv=LEVELS[S.level];
+  if(!__inDy&&!S.coverShown)return;
+  if(!__inDy){drawCover();return;}
   // 顶栏：关卡名 + 提示/选关
   ctx.fillStyle='rgba(38,34,78,.72)';rr(10,8,150,30,15);ctx.fill();
   ctx.fillStyle='#ffe9c4';ctx.font='700 13px "PingFang SC","Microsoft YaHei",sans-serif';
@@ -2113,8 +2114,10 @@ function drawCanvasUI(now){
     });
     uiBtn(140,512,120,38,'继续玩',true,false);
   }
-  // 首屏封面
-  if(S.coverShown){
+  if(S.coverShown)drawCover();
+}
+function drawCover(){
+  {
     const g=ctx.createLinearGradient(0,240,0,H);
     g.addColorStop(0,'rgba(20,16,48,0)');g.addColorStop(1,'rgba(20,16,48,.78)');
     ctx.fillStyle=g;ctx.fillRect(0,240,W,H-240);

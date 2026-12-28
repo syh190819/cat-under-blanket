@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <link rel="icon" href="data:," />
-<title>猫钻被子小游戏原型</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<title>被窝有猫</title>
 <style>
   /* 防长按选中/拷贝菜单/放大镜（微信 WKWebView 尤其）：全页面不可选、不可拖拽。
      注意：光靠 CSS 在微信里挡不住长按菜单，必须配合 JS 里 touchstart 的
@@ -200,6 +198,13 @@
   }
   @media (max-height:640px){#tray{height:64px;flex-basis:64px}.catcard svg{width:36px;height:24px}.catcard small{display:none}}
   @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+  #cover{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
+    padding-bottom:16%;background:linear-gradient(180deg,rgba(20,16,48,0) 42%,rgba(20,16,48,.72) 78%);cursor:pointer}
+  #cover h1{font-size:52px;margin:0;color:#ffe9c4;text-shadow:0 4px 24px rgba(0,0,0,.55);letter-spacing:4px}
+  #cover p{margin:8px 0 20px;color:#f5ead9;font-size:16px;text-shadow:0 2px 10px rgba(0,0,0,.6)}
+  #cover .start{font-size:19px;font-weight:900;color:#3a2408;background:linear-gradient(180deg,#ffd98a,#ffb02e);
+    padding:13px 44px;border-radius:999px;box-shadow:0 8px 28px rgba(255,176,46,.5);animation:pop 1.6s ease-in-out infinite alternate}
+  #cover.hide{display:none}
 </style>
 </head>
 <body>
@@ -211,9 +216,10 @@
 
   <div id="stage">
     <canvas id="cv"></canvas>
-    <div id="lvlTag"><span id="lvlTitle">猫钻被子</span></div>
+    <div id="lvlTag"><span id="lvlTitle">被窝有猫</span></div>
     <div id="toast"></div>
     <div id="choosePop"></div>
+    <div id="cover"><h1>被窝有猫</h1><p>掀开被子，把猫塞进去贴贴取暖，别吵醒他</p><div class="start">点一下开始</div></div>
 
     <div class="overlay" id="settle">
       <div class="sheet">
@@ -667,7 +673,7 @@ const S={
   wakes:0,pushLeft:1,pushT:0,pushAnim:null,
   startAt:0,elapsed:0,wakeUntil:0,shake:0,
   flip:{cycleStart:0,state:'idle',t:0,hitDone:false},flipHit:false,swingHits:0,wakeLabel:'',
-  stars:Array(15).fill(0),particles:[],zzz:[],
+  stars:(()=>{try{const v=JSON.parse(localStorage.getItem('bwym_stars')||'[]');return Array.from({length:15},(_,i)=>v[i]|0);}catch(e){return Array(15).fill(0);}})(),particles:[],zzz:[],
   dangerPresses:0,stirUntil:0,sitStart:0,sitUntil:0,hintUsed:false,hintGhosts:[],
   coldDone:false,coldStart:0,coldUntil:0,
   drag:null,press:null,sound:true,lastPersonTap:0,roamers:[],
@@ -953,7 +959,7 @@ function computeScore(){
   let total=fit*.45+blNorm*.35+wakeScore*.20;
   if(S.dangerPresses>=2||S.swingHits>=2)total=Math.min(total,59); // 反复惊醒封顶一星
   else if(S.swingHits===1)total=Math.min(total,69);               // 被打飞一次封顶两星
-  const stars=total>=84?3:total>=64?2:total>=44?1:0;
+  const stars=Math.min(total>=84?3:total>=64?2:total>=44?1:0,S.hintUsed?2:3);
   return {fit,bl,wakeScore,total,stars,face,belly};
 }
 
@@ -2663,7 +2669,7 @@ function settleQuote(fit,bl,stars){
 function settle(){
   S.phase='settled';S.coldUntil=0;renderBottom();syncHud();setPurr(0); // 盖好被子，恢复安稳睡脸
   const {fit,bl,wakeScore,stars,face,belly}=computeScore();
-  S.stars[S.level]=Math.max(S.stars[S.level],stars);
+  S.stars[S.level]=Math.max(S.stars[S.level],stars);try{localStorage.setItem('bwym_stars',JSON.stringify(S.stars));}catch(e){}
   sfx.whoosh();
   for(const c of S.cats)spawnHearts(c.x,Math.min(c.y,S.coverTop+6),7,true);
   const lv=LEVELS[S.level];
@@ -2786,6 +2792,7 @@ $('hintBtn').onclick=()=>useHint();
 resize();loadLevel(0);
 requestAnimationFrame(frame);
 setTimeout(resize,60);
+document.getElementById('cover').addEventListener('click',e=>{e.currentTarget.classList.add('hide');});
 </script>
 </body>
 </html>

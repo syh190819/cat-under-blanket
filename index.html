@@ -390,6 +390,18 @@ function syncCat(cat,instant){
 /* 人占格：躯体=# 障碍，脸=F / 肚子=B 危险格（可放但弄醒），其余=. */
 function occupancy(pose){
   const belly=bellyCenter(pose),grid=[];
+  if(pose._occ&&typeof POSE_OCC!=='undefined'&&POSE_OCC[pose._occ]){
+    const rows=POSE_OCC[pose._occ],sh=Math.round((pose._dx||0)/GRID.cell);
+    for(let r=0;r<GRID.rows;r++){grid.push([]);
+      for(let c=0;c<GRID.cols;c++){
+        const sc=c-sh;let t=(sc>=0&&sc<GRID.cols)?rows[r][sc]:'.';
+        const [x,y]=cellCenter(c,r);
+        if(dist(x,y,pose.head[0],pose.head[1])<34)t='F';
+        else if(dist(x,y,belly[0],belly[1])<30)t='B';
+        grid[r].push(t);
+      }}
+    return grid;
+  }
   for(let r=0;r<GRID.rows;r++){grid.push([]);
     for(let c=0;c<GRID.cols;c++){
       const [x,y]=cellCenter(c,r);let t='.';
@@ -409,7 +421,7 @@ function occupancy(pose){
 function pushDx(){return (LEVELS[S.level].pose.hip[0]>200?-GRID.cell:GRID.cell)
   *ease(clamp(S.pushT,0,1));}
 function shiftPose(pose,dx){
-  const p=clonePose(pose);if(!dx)return p;
+  const p=clonePose(pose);p._dx=(p._dx||0)+dx;if(!dx)return p;
   for(const k of['head','neck','hip'])p[k][0]+=dx;
   for(const k of['armL','armR','legL','legR'])p[k]=p[k].map(q=>[q[0]+dx,q[1]]);
   return p;
@@ -622,6 +634,8 @@ const LEVELS=[
   swing:{kind:'roll'},
   win:'躲开抱枕头翻身的落点，安稳睡下了。'},
 ];
+const POSE_OCC={"pose_0": ["...##...", "#..##..#", ".######.", "..####..", "..####..", "..####..", "..####..", "..####..", ".##..##.", ".#....#.", "........", "........"], "pose_1": ["...###..", "...###..", "..####..", ".#####..", ".####...", "..####..", "...###..", "...###..", "...##...", "...##...", "........", "........"], "pose_2": ["..####..", "..#####.", "..#####.", "...###..", "...###..", "...###..", "...###..", "..##.#..", "..##.#..", "........", "........", "........"], "pose_3": [".###....", ".####...", ".####...", ".#####..", ".#####..", "..####..", "...###..", "...###..", "...####.", "....###.", "....#...", "........"], "pose_4": ["...###..", "...###..", "...###..", "..#####.", "..#####.", "..#####.", "..#####.", "...###..", "...##...", "........", "........", "........"], "pose_5": ["..####..", "..#####.", ".######.", ".#####..", "..###...", "..###...", "..###...", "...##...", "...##...", "..###...", "........", "........"], "pose_6": ["...##...", ".#.##...", ".######.", "..####..", "...##...", "...##...", "..###...", "..###...", "..###...", "..#.#...", "........", "........"], "pose_7": [".###....", "####....", ".###....", "####....", "####....", "####....", "####....", ".###....", ".##.....", ".##.....", ".##.....", "........"], "pose_8": ["..###...", "..###.#.", "..#####.", "..####..", ".#####..", "######..", "...###..", "...###..", "...##...", "...##...", "....#...", "........"], "pose_9": ["..####..", "..#####.", ".######.", ".######.", ".######.", ".######.", "...###..", "...###..", "....##..", "....#...", "....#...", "........"], "pose_10": ["..####..", "..####..", "..####..", "..####..", "..####..", "..####..", "..####..", "..####..", "..#.##..", "..#.#...", "........", "........"], "pose_11": ["..####..", "..####..", ".#####..", ".#####..", "..####..", "..#####.", "..####..", "..####..", "..####..", "...###..", "........", "........"], "pose_12": ["..####..", "..####..", "..####..", "..####..", "..####..", "..####..", "...##...", "...##...", "...###..", "...##...", "...##...", "........"], "pose_12b": ["....##..", "....###.", "...####.", "...####.", "...###..", "...####.", "....###.", "...###..", "...###..", ".....#..", "........", "........"], "pose_13": ["..####..", "..####..", "..####..", "...##...", "..####..", "..####..", "..####..", "..####..", "..###...", "...##...", "....#...", "........"], "pose_13b": ["...##...", "#..##..#", ".######.", "..####..", "..####..", "..####..", "..####..", "..####..", "..####..", "..#..#..", "........", "........"], "pose_14": [".#####..", ".######.", ".######.", ".#####..", "..####..", "..####..", "..####..", "..####..", "..####..", "..###...", "..#.#...", "........"], "pose_14b": [".####...", ".####...", "#####...", ".#####..", ".#####..", ".#####..", "..###...", "..##....", "...##...", "...##...", "........", "........"]};
+LEVELS.forEach((lv,i)=>{lv.pose._occ="pose_"+i;if(lv.altPose)lv.altPose._occ="pose_"+i+"b";});
 /* ============ 状态 ============ */
 /* 被子固定长度约10行（床面12行）：上沿到下巴/脖子时下沿正好盖脚；
    再上拖盖住半个头，下沿必然上移露脚——盖头与盖脚只能选一个 */
@@ -695,7 +709,7 @@ function setPurr(level){ // 0..1
 }
 
 /* ============ 人体姿态（推送/翻身插值） ============ */
-function clonePose(p){const o={pj:p.pj,pjD:p.pjD,hair:p.hair};
+function clonePose(p){const o={pj:p.pj,pjD:p.pjD,hair:p.hair,_occ:p._occ,_dx:p._dx||0};
   for(const k of['head','neck','hip','armL','armR','legL','legR'])
     o[k]=Array.isArray(p[k][0])?p[k].map(q=>q.slice()):p[k].slice();
   return o;}
@@ -707,7 +721,7 @@ function pushedPose(base){
   return p;
 }
 function mixPose(a,b,t){
-  const o={pj:a.pj,pjD:a.pjD,hair:a.hair};
+  const o={pj:a.pj,pjD:a.pjD,hair:a.hair,_occ:t<.5?a._occ:b._occ,_dx:a._dx||0};
   for(const k of['head','neck','hip'])o[k]=[lerp(a[k][0],b[k][0],t),lerp(a[k][1],b[k][1],t)];
   for(const k of['armL','armR','legL','legR'])
     o[k]=a[k].map((q,i)=>[lerp(q[0],b[k][i][0],t),lerp(q[1],b[k][i][1],t)]);
@@ -1112,21 +1126,32 @@ function drawGrid(now){
       ctx.fillStyle=t==='#'
         ?`rgba(105,108,122,${dragging?.36:.20})`
         :`rgba(226,40,60,${(dragging?.34:.24)+pulse*.12})`;
-      ctx.fillRect(x0+c*GRID.cell,y0+r*GRID.cell,GRID.cell,GRID.cell);
+      rr(x0+c*GRID.cell+2,y0+r*GRID.cell+2,GRID.cell-4,GRID.cell-4,9);ctx.fill();
     }
   }
-  ctx.strokeStyle=dragging?'rgba(180,120,70,.55)':'rgba(190,160,120,.20)';
-  ctx.lineWidth=dragging?1.6:1.2;
+  ctx.strokeStyle=dragging?'rgba(255,244,220,.65)':'rgba(255,244,220,.38)';
+  ctx.lineWidth=2;ctx.setLineDash([7,7]);ctx.lineCap='round';
   ctx.beginPath();
   for(let c=1;c<GRID.cols;c++){ctx.moveTo(x0+c*GRID.cell,y0);ctx.lineTo(x0+c*GRID.cell,y0+h);}
   for(let r=1;r<GRID.rows;r++){ctx.moveTo(x0,y0+r*GRID.cell);ctx.lineTo(x0+w,y0+r*GRID.cell);}
-  ctx.stroke();
+  ctx.stroke();ctx.setLineDash([]);
   ctx.restore();
   ctx.strokeStyle=dragging?'rgba(180,120,70,.6)':'rgba(190,160,120,.28)';
   ctx.lineWidth=1.6;ctx.strokeRect(x0,y0,w,h);
 }
 function drawCellOverlay(now){
   if(S.phase!=='place')return;
+  { // 格线压在人物上层：白线+深色描边，床面再花也看得清
+    const x0=GRID.x,y0=GRID.y,w=GRID.cols*GRID.cell,h=GRID.rows*GRID.cell;
+    ctx.save();ctx.beginPath();ctx.rect(x0,y0,w,h);ctx.clip();
+    for(const [style,lw] of [['rgba(70,55,110,.16)',3.4],['rgba(255,244,220,.5)',2]]){ctx.setLineDash([7,7]);ctx.lineCap='round';
+      ctx.strokeStyle=style;ctx.lineWidth=lw;ctx.beginPath();
+      for(let c=1;c<GRID.cols;c++){ctx.moveTo(x0+c*GRID.cell,y0);ctx.lineTo(x0+c*GRID.cell,y0+h);}
+      for(let r=1;r<GRID.rows;r++){ctx.moveTo(x0,y0+r*GRID.cell);ctx.lineTo(x0+w,y0+r*GRID.cell);}
+      ctx.stroke();ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
   const dragging=S.drag&&S.drag.type==='cat',occ=currentOccupancy();
   const pulse=.5+.5*Math.sin(now/240);
   ctx.save();ctx.beginPath();ctx.rect(GRID.x,GRID.y,GRID.cols*GRID.cell,GRID.rows*GRID.cell);ctx.clip();
@@ -1134,13 +1159,13 @@ function drawCellOverlay(now){
     const t=occ[r][c];if(t==='.')continue;
     const x=GRID.x+c*GRID.cell,y=GRID.y+r*GRID.cell;
     if(t==='#'){ // 灰格：半透明灰+斜纹，压在人身子上也看得出不可放
-      ctx.fillStyle=`rgba(118,120,134,${dragging?.26:.15})`;ctx.fillRect(x,y,GRID.cell,GRID.cell);
+      ctx.fillStyle=`rgba(120,122,140,${dragging?.30:.18})`;rr(x+2,y+2,GRID.cell-4,GRID.cell-4,9);ctx.fill();
       ctx.strokeStyle=`rgba(62,64,78,${dragging?.55:.38})`;ctx.lineWidth=2;
       ctx.beginPath();
       for(let d=-GRID.cell;d<GRID.cell;d+=11){ctx.moveTo(x+d,y+GRID.cell);ctx.lineTo(x+d+GRID.cell,y);}
       ctx.save();ctx.beginPath();ctx.rect(x,y,GRID.cell,GRID.cell);ctx.clip();ctx.stroke();ctx.restore();
     }else{ // 红格：红色半透明脉动+虚线框
-      ctx.fillStyle=`rgba(226,40,60,${.16+pulse*.14+(dragging?.08:0)})`;ctx.fillRect(x,y,GRID.cell,GRID.cell);
+      ctx.fillStyle=`rgba(232,70,90,${.18+pulse*.14+(dragging?.08:0)})`;rr(x+2,y+2,GRID.cell-4,GRID.cell-4,9);ctx.fill();
       ctx.strokeStyle=`rgba(224,40,60,${.55+pulse*.4})`;ctx.lineWidth=2;ctx.setLineDash([5,4]);
       rr(x+2,y+2,GRID.cell-4,GRID.cell-4,7);ctx.stroke();ctx.setLineDash([]);
     }
@@ -1298,7 +1323,7 @@ function poseRect(pose){
 }
 function drawPoseImg(key,rect,alpha,dx,dy,scaleY){
   const im=ART[key]; if(!im)return null;
-  const sc=Math.min(rect.w/im.width,rect.h/im.height);
+  const sc=Math.min(rect.w/im.width,rect.h/im.height)*0.88;
   const w=im.width*sc,h=im.height*sc*(scaleY||1);
   const x=rect.x+(rect.w-w)/2+dx,y=rect.y+(rect.h-im.height*sc)/2+dy;
   ctx.save();ctx.globalAlpha=alpha;

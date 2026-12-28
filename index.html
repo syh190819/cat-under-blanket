@@ -206,6 +206,7 @@
   #cover .start{font-size:19px;font-weight:900;color:#3a2408;background:linear-gradient(180deg,#ffd98a,#ffb02e);
     padding:13px 44px;border-radius:999px;box-shadow:0 8px 28px rgba(255,176,46,.5);animation:pop 1.6s ease-in-out infinite alternate}
   #cover.hide{display:none}
+  header,#lvlTag,#bottom,#toast,#settle,#menu,#choosePop{display:none!important}
 </style>
 </head>
 <body>
@@ -2044,20 +2045,28 @@ function hintLine(){
 }
 function drawCanvasUI(now){
   const lv=LEVELS[S.level];
-  if(!__inDy&&!S.coverShown)return;
-  if(!__inDy){drawCover();return;}
-  // 顶栏：关卡名 + 提示/选关
-  ctx.fillStyle='rgba(38,34,78,.72)';rr(10,8,150,30,15);ctx.fill();
+
+  // 顶栏（与原 DOM 设计一致：深蓝栏 + 图标按钮）
+  ctx.fillStyle='rgba(24,20,54,.88)';ctx.fillRect(0,0,W,46);
+  ctx.fillStyle='rgba(255,233,196,.14)';rr(10,9,158,28,14);ctx.fill();
   ctx.fillStyle='#ffe9c4';ctx.font='700 13px "PingFang SC","Microsoft YaHei",sans-serif';
   ctx.textAlign='left';ctx.fillText(lv.name,20,27);
-  if(S.phase==='place')uiBtn(252,8,64,30,S.hintUsed?'已用':'💡提示',false,S.hintUsed);
-  uiBtn(324,8,64,30,'☰ 选关',false,false);
+  const iconBtn=(x,img,label,disabled)=>{
+    ctx.fillStyle=disabled?'rgba(120,120,140,.4)':'rgba(255,233,196,.16)';
+    ctx.beginPath();ctx.arc(x+17,23,17,0,7);ctx.fill();
+    if(img&&ART[img])ctx.drawImage(ART[img],x+3,9,28,28);
+    else{ctx.fillStyle='#ffe9c4';ctx.font='900 15px sans-serif';ctx.textAlign='center';
+      ctx.fillText(label,x+17,28);}
+  };
+  iconBtn(238,null,S.sound?'♪':'✕',false);
+  if(S.phase==='place')iconBtn(278,'ui_hint','💡',S.hintUsed);
+  iconBtn(356,'ui_menu','☰',false);
   uiBtn(186,8,58,30,S.sound?'♪ 开':'✕ 关',false,false);
   // 底部提示
   const hl=hintLine();
-  if(hl){ctx.fillStyle='rgba(38,34,78,.72)';rr(70,522,260,30,15);ctx.fill();
-    ctx.fillStyle='#f5ead9';ctx.font='700 14px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.textAlign='center';ctx.fillText(hl,200,541);}
+  if(hl){ctx.fillStyle='rgba(24,20,54,.88)';ctx.fillRect(0,514,W,46);
+    ctx.fillStyle='#f5ead9';ctx.font='700 15px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.textAlign='center';ctx.fillText(hl,200,542);}
   // 选猫卡
   if(lv.mode==='choose'&&S.phase==='place'){
     lv.choices.forEach((ch,i)=>{
@@ -2138,11 +2147,11 @@ function handleCanvasUI(pt){
     }
     S.menuOpen=false;return true;
   }
-  if(pt.x>=324&&pt.x<=388&&pt.y>=8&&pt.y<=38){S.menuOpen=true;return true;}
-  if(pt.x>=186&&pt.x<=244&&pt.y>=8&&pt.y<=38){S.sound=!S.sound;
+  if(pt.x>=352&&pt.x<=394&&pt.y>=4&&pt.y<=42){S.menuOpen=true;return true;}
+  if(pt.x>=234&&pt.x<=276&&pt.y>=4&&pt.y<=42){S.sound=!S.sound;
     if(bgmAudio){if(S.sound)startBgm();else bgmAudio.pause();}
     if(!S.sound)setPurr(0);return true;}
-  if(S.phase==='place'&&pt.x>=252&&pt.x<=316&&pt.y>=8&&pt.y<=38){
+  if(S.phase==='place'&&pt.x>=274&&pt.x<=316&&pt.y>=4&&pt.y<=42){
     if(!S.hintUsed)useHint();return true;}
   const lv=LEVELS[S.level];
   if(lv.mode==='choose'&&S.phase==='place'&&pt.y>=452&&pt.y<=514){

@@ -206,6 +206,7 @@
   #cover .start{font-size:19px;font-weight:900;color:#3a2408;background:linear-gradient(180deg,#ffd98a,#ffb02e);
     padding:13px 44px;border-radius:999px;box-shadow:0 8px 28px rgba(255,176,46,.5);animation:pop 1.6s ease-in-out infinite alternate}
   #cover.hide{display:none}
+  header,#lvlTag,#bottom,#toast{display:none!important}
 </style>
 </head>
 <body>
@@ -220,7 +221,6 @@
     <div id="lvlTag"><span id="lvlTitle">被窝有猫</span></div>
     <div id="toast"></div>
     <div id="choosePop"></div>
-    <div id="cover"><h1>被窝有猫</h1><p>掀开被子，把猫塞进去贴贴取暖，别吵醒他</p><div class="start">点一下开始</div></div>
 
     <div class="overlay" id="settle">
       <div class="sheet">
@@ -2938,7 +2938,6 @@ $('hintBtn').onclick=()=>useHint();
 resize();loadLevel(0);
 requestAnimationFrame(frame);
 setTimeout(resize,60);
-document.getElementById('cover').addEventListener('click',e=>{e.currentTarget.classList.add('hide');});
 
 ready();
 </script>

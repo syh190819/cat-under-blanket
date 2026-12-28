@@ -1144,7 +1144,14 @@ function drawCellOverlay(now){
   { // 格线压在人物上层：白线+深色描边，床面再花也看得清
     const x0=GRID.x,y0=GRID.y,w=GRID.cols*GRID.cell,h=GRID.rows*GRID.cell;
     ctx.save();ctx.beginPath();ctx.rect(x0,y0,w,h);ctx.clip();
-    for(const [style,lw] of [['rgba(70,55,110,.16)',3.4],['rgba(255,244,220,.5)',2]]){ctx.setLineDash([7,7]);ctx.lineCap='round';
+    const _drag=S.drag&&S.drag.type==='cat';
+    if(_drag){const _occ=currentOccupancy();
+      for(let r=0;r<GRID.rows;r++)for(let c=0;c<GRID.cols;c++)
+        if(_occ[r][c]==='.'){ctx.fillStyle='rgba(255,238,196,.13)';
+          rr(x0+c*GRID.cell+2,y0+r*GRID.cell+2,GRID.cell-4,GRID.cell-4,9);ctx.fill();}}
+    for(const [style,lw] of _drag?[['rgba(70,55,110,.28)',4],['rgba(255,240,205,.92)',2.6]]
+                                  :[['rgba(70,55,110,.16)',3.4],['rgba(255,244,220,.5)',2]]){
+      ctx.setLineDash([7,7]);ctx.lineDashOffset=_drag?-(now/28)%14:0;ctx.lineCap='round';
       ctx.strokeStyle=style;ctx.lineWidth=lw;ctx.beginPath();
       for(let c=1;c<GRID.cols;c++){ctx.moveTo(x0+c*GRID.cell,y0);ctx.lineTo(x0+c*GRID.cell,y0+h);}
       for(let r=1;r<GRID.rows;r++){ctx.moveTo(x0,y0+r*GRID.cell);ctx.lineTo(x0+w,y0+r*GRID.cell);}

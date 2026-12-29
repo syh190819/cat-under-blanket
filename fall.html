@@ -80,7 +80,7 @@ function canTile(emptySet){
 }
 
 const S={round:0,poseIdx:0,started:false,filled:new Set(),placed:[],queue:[],cur:null,
- fallT:0,fallDur:5200,wake:0,score:0,msg:'点一下开始',msgUntil:0,roundAt:0,clearUntil:0};
+ fallT:0,fallDur:5200,wake:0,score:0,msg:'点一下开始',msgUntil:0,roundAt:0,clearUntil:0,holding:false,anim:null};
 function pose(){return POSES[S.poseIdx%POSES.length];}
 function personCells(){
  const set=new Set();
@@ -125,31 +125,41 @@ function placementState(){
 }
 function showMsg(t,ms){S.msg=t;S.msgUntil=performance.now()+(ms||1600);}
 function land(){
- if(!S.cur)return;
+ if(!S.cur||S.anim)return;
  const st=placementState();
- if(st!=='ok'){
-  S.wake++;S.fallT=0;S.score=Math.max(0,S.score-30);
-  showMsg(st==='person'?'压到人了！他哼了一声…':'那里已经有猫啦',1500);
+ let feasible=true;
+ if(st==='ok'){
+  const after=new Set(emptyCells());
+  curCells().forEach(([c,r])=>after.delete(c+','+r));
+  feasible=!after.size||canTile(after);
+ }
+ const ok=st==='ok'&&feasible;
+ S.anim={type:ok?'settle':'runaway',t:0,reason:st,feasible,
+  piece:{shape:S.cur.shape,color:S.cur.color,cells:S.cur.cells,col:S.cur.col,row:S.cur.row}};
+ S.cur=null;S.holding=false;
+}
+function finishAnim(){
+ const a=S.anim;S.anim=null;
+ if(a.type==='settle'){
+  const cells=a.piece.cells.map(([x,y])=>[a.piece.col+x,a.piece.row+y]);
+  cells.forEach(([c,r])=>S.filled.add(c+','+r));
+  S.placed.push({cells:a.piece.cells,col:a.piece.col,row:a.piece.row,color:a.piece.color});
+  S.score+=100+a.piece.cells.length*10;
+  if(navigator.vibrate)navigator.vibrate(15);
+  if(!emptyCells().size){
+   const secs=((performance.now()-S.roundAt)/1000).toFixed(1);
+   S.score+=500;S.clearUntil=performance.now()+1800;
+   showMsg('填满啦！'+secs+'秒 · 他翻了个身…',1800);
+   setTimeout(()=>{S.round++;S.poseIdx++;startRound();},1850);
+  }else nextPiece();
+ }else{
+  S.wake++;S.score=Math.max(0,S.score-30);
+  showMsg(a.reason==='person'?'压到人了！猫炸毛跑了…':
+   a.reason!=='ok'?'那里已经有猫啦，炸毛跑了…':'这样塞后面填不满，炸毛跑了…',1700);
   if(navigator.vibrate)navigator.vibrate(60);
-  return;
+  S.queue.unshift({shape:a.piece.shape,color:a.piece.color});
+  nextPiece();
  }
- const after=new Set(emptyCells());
- curCells().forEach(([c,r])=>after.delete(c+','+r));
- if(after.size&&!canTile(after)){
-  S.fallT=0;showMsg('这样塞后面就填不满啦，换个位置',1700);
-  if(navigator.vibrate)navigator.vibrate(40);
-  return;
- }
- curCells().forEach(([c,r])=>S.filled.add(c+','+r));
- S.placed.push({cells:S.cur.cells,col:S.cur.col,row:S.cur.row,color:S.cur.color});
- S.score+=100+S.cur.cells.length*10;
- if(navigator.vibrate)navigator.vibrate(15);
- if(!emptyCells().size){
-  const secs=((performance.now()-S.roundAt)/1000).toFixed(1);
-  S.score+=500;S.clearUntil=performance.now()+1800;S.cur=null;
-  showMsg('填满啦！'+secs+'秒 · 他翻了个身…',1800);
-  setTimeout(()=>{S.round++;S.poseIdx++;startRound();},1850);
- }else nextPiece();
 }
 function rotate(){
  if(!S.cur)return;
@@ -176,17 +186,17 @@ function drawPersonTiles(){
   ctx.strokeStyle='rgba(70,60,110,.30)';ctx.lineWidth=1.2;rr(x,y,GRID.cell-4,GRID.cell-4,8);ctx.stroke();
  }
 }
-function drawCatPiece(cells,col,row,color,alpha,lift){
+function drawCatPiece(cells,col,row,color,alpha,lift,floof,runX){
  const [body,dark]=COLORS[color%COLORS.length];
  ctx.save();ctx.globalAlpha=alpha;
  for(const [cx,cy] of cells){
-  const x=GRID.x+(col+cx)*GRID.cell+2,y=GRID.y+(row+cy)*GRID.cell+2-lift;
+  const x=GRID.x+(col+cx)*GRID.cell+2+(runX||0),y=GRID.y+(row+cy)*GRID.cell+2-lift;
   ctx.fillStyle=body;rr(x,y,GRID.cell-4,GRID.cell-4,10);ctx.fill();
   ctx.strokeStyle=dark;ctx.lineWidth=2;rr(x,y,GRID.cell-4,GRID.cell-4,10);ctx.stroke();
  }
  // 猫脸画在第一格
  const [hx,hy]=cells[0];
- const x=GRID.x+(col+hx)*GRID.cell+GRID.cell/2,y=GRID.y+(row+hy)*GRID.cell+GRID.cell/2-lift;
+ const x=GRID.x+(col+hx)*GRID.cell+GRID.cell/2+(runX||0),y=GRID.y+(row+hy)*GRID.cell+GRID.cell/2-lift;
  ctx.fillStyle=dark;
  ctx.beginPath();ctx.moveTo(x-11,y-8);ctx.lineTo(x-13,y-17);ctx.lineTo(x-4,y-12);ctx.closePath();ctx.fill();
  ctx.beginPath();ctx.moveTo(x+11,y-8);ctx.lineTo(x+13,y-17);ctx.lineTo(x+4,y-12);ctx.closePath();ctx.fill();
@@ -194,6 +204,12 @@ function drawCatPiece(cells,col,row,color,alpha,lift){
  ctx.beginPath();ctx.arc(x-6,y-2,2.4,0,7);ctx.arc(x+6,y-2,2.4,0,7);ctx.fill();
  ctx.strokeStyle='#2b2440';ctx.lineWidth=1.8;ctx.beginPath();
  ctx.arc(x-3,y+4,3,0.15*Math.PI,0.85*Math.PI);ctx.arc(x+3,y+4,3,0.15*Math.PI,0.85*Math.PI);ctx.stroke();
+ if(floof){ // 炸毛尖刺
+  ctx.strokeStyle=dark;ctx.lineWidth=3;ctx.lineCap='round';
+  for(let i=0;i<10;i++){const a=i/10*Math.PI*2;
+   ctx.beginPath();ctx.moveTo(x+Math.cos(a)*13,y+Math.sin(a)*13);
+   ctx.lineTo(x+Math.cos(a)*22,y+Math.sin(a)*22);ctx.stroke();}
+ }
  ctx.restore();
 }
 function draw(now){
@@ -239,11 +255,27 @@ function draw(now){
   ctx.fillStyle='rgba(255,255,255,.18)';rr(64,528,272,8,4);ctx.fill();
   ctx.fillStyle=p>0.8?'#e8465a':'#f3b04c';rr(64,528,272*p,8,4);ctx.fill();
  }
+ if(S.anim){
+  const a=S.anim,p=Math.min(1,a.t/650);
+  if(a.type==='settle'){
+   drawCatPiece(a.piece.cells,a.piece.col,a.piece.row,a.piece.color,1,(1-p)*70,0,0);
+  }else{
+   const fallP=Math.min(1,p*2),runP=Math.max(0,p*2-1);
+   const lift=(1-fallP)*70-runP*170;
+   drawCatPiece(a.piece.cells,a.piece.col,a.piece.row,a.piece.color,1,lift,runP>0,runP*260);
+  }
+ }
+ // 旋转按钮
+ if(S.started&&S.cur){
+  ctx.fillStyle='rgba(243,115,33,.92)';ctx.beginPath();ctx.arc(362,472,27,0,7);ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='900 26px sans-serif';ctx.textAlign='center';
+  ctx.fillText('↻',362,481);
+ }
  // 底部提示
  ctx.fillStyle='rgba(24,20,54,.92)';ctx.fillRect(0,514,W,46);
  ctx.fillStyle='#fff4dc';ctx.font='700 15px sans-serif';ctx.textAlign='center';
  const hint=!S.started?'点一下开始 · 猫会从天上掉下来'
-  :(now<S.msgUntil?S.msg:'拖动移位 · 点猫旋转 · 双击立刻落下');
+  :(now<S.msgUntil?S.msg:'抓住猫就不掉 · 松手落下 · ↻旋转');
  ctx.fillText(hint,W/2,543);
  if(!S.started){
   ctx.fillStyle='rgba(20,16,50,.45)';ctx.fillRect(0,52,W,462);
@@ -258,7 +290,8 @@ function draw(now){
 let last=performance.now();
 function frame(now){
  const dt=now-last;last=now;
- if(S.started&&S.cur){
+ if(S.anim){S.anim.t+=dt;if(S.anim.t>=650)finishAnim();}
+ else if(S.started&&S.cur&&!S.holding){
   S.fallT+=dt;
   if(S.fallT>=S.fallDur)land();
  }
@@ -277,6 +310,8 @@ cv.addEventListener('pointerdown',e=>{
  e.preventDefault();
  if(!S.started){S.started=true;startRound();return;}
  const p=toLogical(e);
+ if(S.cur&&Math.hypot(p.x-362,p.y-472)<30){rotate();return;}
+ S.holding=true;
  drag={x:p.x,y:p.y,col:S.cur?S.cur.col:0,row:S.cur?S.cur.row:0,moved:false,at:performance.now()};
 });
 cv.addEventListener('pointermove',e=>{
@@ -290,14 +325,10 @@ cv.addEventListener('pointermove',e=>{
 });
 cv.addEventListener('pointerup',e=>{
  if(!drag)return;
- const quick=performance.now()-drag.at<260;
- if(quick&&!drag.moved){
-  const now=performance.now();
-  if(now-lastTap<320){land();lastTap=0;}
-  else{rotate();lastTap=now;}
- }
- drag=null;
+ drag=null;S.holding=false;
+ land(); // 松手就落下
 });
+cv.addEventListener('pointercancel',()=>{drag=null;S.holding=false;});
 addEventListener('keydown',e=>{
  if(!S.started){S.started=true;startRound();return;}
  if(!S.cur)return;

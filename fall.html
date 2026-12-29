@@ -227,8 +227,10 @@ function draw(now){
   for(const [c,r] of curCells()){
    if(c<0||r<0||c>=GRID.cols||r>=GRID.rows)continue;
    const x=GRID.x+c*GRID.cell+2,y=GRID.y+r*GRID.cell+2;
-   ctx.fillStyle=st==='ok'?'rgba(120,220,150,.45)':'rgba(232,70,90,.45)';
+   ctx.fillStyle=st==='ok'?'rgba(80,210,130,.62)':'rgba(232,70,90,.62)';
    rr(x,y,GRID.cell-4,GRID.cell-4,8);ctx.fill();
+   ctx.strokeStyle=st==='ok'?'rgba(30,160,90,.9)':'rgba(200,30,55,.9)';ctx.lineWidth=2.4;
+   rr(x,y,GRID.cell-4,GRID.cell-4,8);ctx.stroke();
   }
   const p=Math.min(1,S.fallT/S.fallDur);
   const lift=(1-p)*(1-p)*150;

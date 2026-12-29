@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>被窝有猫 · 天降猫猫原型</title>
+<style>
+ html,body{margin:0;height:100%;background:#19163d;overflow:hidden;touch-action:none;
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+ #wrap{height:100%;display:flex;align-items:center;justify-content:center}
+ canvas{display:block}
+</style></head><body><div id="wrap"><canvas id="cv" width="400" height="560"></canvas></div>
+<script>
+'use strict';
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const W=400,H=560,GRID={x:64,y:92,cell:34,cols:8,rows:12};
+const POSES=[
+ {key:'pose_0',name:'大字型',occ:["...##...","#..##..#",".######.","..####..","..####..","..####..","..####..","..####..",".##..##.",".#....#.","........","........"]},
+ {key:'pose_1',name:'侧卧C型',occ:["...###..","...###..","..####..",".#####..",".####...","..####..","...###..","...###..","...##...","...##...","........","........"]},
+ {key:'pose_4',name:'抱膝团',occ:["...###..","...###..","...###..","..#####.","..#####.","..#####.","..#####.","...###..","...##...","........","........","........"]},
+ {key:'pose_7',name:'贴边睡',occ:[".###....","####....",".###....","####....","####....","####....","####....",".###....",".##.....",".##.....",".##.....","........"]},
+ {key:'pose_2',name:'投降趴睡',occ:["..####..","..#####.","..#####.","...###..","...###..","...###..","...###..","..##.#..","..##.#..","........","........","........"]}
+];
+const SHAPES=[
+ {name:'蜷团猫',cells:[[0,0],[1,0],[0,1],[1,1]]},
+ {name:'面包猫',cells:[[0,0],[1,0],[2,0],[0,1],[1,1],[2,1]]},
+ {name:'长条猫',cells:[[0,0],[0,1],[0,2]]},
+ {name:'拐弯猫',cells:[[0,0],[0,1],[0,2],[1,2]]},
+ {name:'T形猫',cells:[[0,0],[1,0],[2,0],[1,1]]},
+ {name:'S形猫',cells:[[1,0],[2,0],[0,1],[1,1]]},
+ {name:'双人猫',cells:[[0,0],[1,0]]},
+ {name:'小团猫',cells:[[0,0],[1,0],[0,1]]}
+];
+const COLORS=[['#f2a65a','#c96f2e'],['#8fa3c7','#5d719c'],['#e8dcc8','#b8a888'],
+ ['#d98cb3','#a85a82'],['#9fc6a8','#63916f'],['#c9b8e8','#8f7ab8']];
+const ART={};let artReady=0;
+for(const p of POSES){const im=new Image();im.onload=()=>artReady++;im.src='assets/'+p.key+'.webp';ART[p.key]=im;}
+
+function rotations(cells){
+ const out=[],seen=new Set();let cur=cells;
+ for(let i=0;i<4;i++){
+  const mx=Math.min(...cur.map(c=>c[0])),my=Math.min(...cur.map(c=>c[1]));
+  const norm=cur.map(([x,y])=>[x-mx,y-my]).sort((a,b)=>a[1]-b[1]||a[0]-b[0]);
+  const k=norm.map(c=>c.join(',')).join(';');
+  if(!seen.has(k)){seen.add(k);out.push(norm);}
+  cur=cur.map(([x,y])=>[-y,x]);
+ }
+ return out;
+}
+for(const s of SHAPES)s.rots=rotations(s.cells);
+function shapeDims(cells){return{w:Math.max(...cells.map(c=>c[0]))+1,h:Math.max(...cells.map(c=>c[1]))+1};}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+
+/* 把空格精确切成猫形状：保证这一轮一定能填满，不靠运气 */
+function partition(emptySet){
+ const cells=[...emptySet].map(k=>k.split(',').map(Number));
+ if(!cells.length)return[];
+ const key=(x,y)=>x+','+y;
+ const options=[];
+ for(const s of SHAPES)for(const rot of s.rots)
+  for(const [cx,cy] of rot)options.push({shape:s,cells:rot,anchor:[cx,cy]});
+ shuffle(options);
+ options.sort((a,b)=>b.cells.length-a.cells.length);
+ function solve(set){
+  if(!set.size)return[];
+  const first=[...set][0].split(',').map(Number);
+  for(const o of options){
+   const ox=first[0]-o.anchor[0],oy=first[1]-o.anchor[1];
+   const placed=o.cells.map(([x,y])=>[x+ox,y+oy]);
+   if(!placed.every(([x,y])=>set.has(key(x,y))))continue;
+   const next=new Set(set);placed.forEach(([x,y])=>next.delete(key(x,y)));
+   const rest=solve(next);
+   if(rest)return[{shape:o.shape,rot:o.cells,col:ox,row:oy},...rest];
+  }
+  return null;
+ }
+ return solve(new Set(emptySet))||[];
+}
+function canTile(emptySet){
+ if(!emptySet.size)return true;
+ return partition(emptySet).length>0;
+}
+
+const S={round:0,poseIdx:0,started:false,filled:new Set(),placed:[],queue:[],cur:null,
+ fallT:0,fallDur:5200,wake:0,score:0,msg:'点一下开始',msgUntil:0,roundAt:0,clearUntil:0};
+function pose(){return POSES[S.poseIdx%POSES.length];}
+function personCells(){
+ const set=new Set();
+ pose().occ.forEach((row,r)=>{[...row].forEach((ch,c)=>{if(ch==='#')set.add(c+','+r);});});
+ return set;
+}
+function emptyCells(){
+ const person=personCells(),set=new Set();
+ for(let r=0;r<GRID.rows;r++)for(let c=0;c<GRID.cols;c++){
+  const k=c+','+r;
+  if(!person.has(k)&&!S.filled.has(k))set.add(k);
+ }
+ return set;
+}
+function startRound(){
+ S.filled=new Set();S.placed=[];S.wake=0;S.roundAt=performance.now();
+ const pieces=partition(emptyCells());
+ S.queue=shuffle(pieces.map((p,i)=>({shape:p.shape,color:i%COLORS.length})));
+ S.fallDur=Math.max(2600,5200-S.round*450);
+ nextPiece();
+ showMsg('第'+(S.round+1)+'轮 · '+pose().name+'：把空格填满！',2200);
+}
+function nextPiece(){
+ const q=S.queue.shift();
+ if(!q){S.cur=null;return;}
+ const rot=q.shape.rots[Math.floor(Math.random()*q.shape.rots.length)];
+ const d=shapeDims(rot);
+ S.cur={shape:q.shape,color:q.color,cells:rot,
+  col:Math.floor((GRID.cols-d.w)/2),row:Math.floor((GRID.rows-d.h)/2)};
+ S.fallT=0;
+}
+function curCells(){return S.cur?S.cur.cells.map(([x,y])=>[S.cur.col+x,S.cur.row+y]):[];}
+function placementState(){
+ if(!S.cur)return'none';
+ const person=personCells();
+ for(const [c,r] of curCells()){
+  if(c<0||r<0||c>=GRID.cols||r>=GRID.rows)return'out';
+  if(person.has(c+','+r))return'person';
+  if(S.filled.has(c+','+r))return'cat';
+ }
+ return'ok';
+}
+function showMsg(t,ms){S.msg=t;S.msgUntil=performance.now()+(ms||1600);}
+function land(){
+ if(!S.cur)return;
+ const st=placementState();
+ if(st!=='ok'){
+  S.wake++;S.fallT=0;S.score=Math.max(0,S.score-30);
+  showMsg(st==='person'?'压到人了！他哼了一声…':'那里已经有猫啦',1500);
+  if(navigator.vibrate)navigator.vibrate(60);
+  return;
+ }
+ const after=new Set(emptyCells());
+ curCells().forEach(([c,r])=>after.delete(c+','+r));
+ if(after.size&&!canTile(after)){
+  S.fallT=0;showMsg('这样塞后面就填不满啦，换个位置',1700);
+  if(navigator.vibrate)navigator.vibrate(40);
+  return;
+ }
+ curCells().forEach(([c,r])=>S.filled.add(c+','+r));
+ S.placed.push({cells:S.cur.cells,col:S.cur.col,row:S.cur.row,color:S.cur.color});
+ S.score+=100+S.cur.cells.length*10;
+ if(navigator.vibrate)navigator.vibrate(15);
+ if(!emptyCells().size){
+  const secs=((performance.now()-S.roundAt)/1000).toFixed(1);
+  S.score+=500;S.clearUntil=performance.now()+1800;S.cur=null;
+  showMsg('填满啦！'+secs+'秒 · 他翻了个身…',1800);
+  setTimeout(()=>{S.round++;S.poseIdx++;startRound();},1850);
+ }else nextPiece();
+}
+function rotate(){
+ if(!S.cur)return;
+ const rots=S.cur.shape.rots;
+ const i=rots.indexOf(S.cur.cells);
+ S.cur.cells=rots[(i+1)%rots.length];
+ const d=shapeDims(S.cur.cells);
+ S.cur.col=Math.max(0,Math.min(GRID.cols-d.w,S.cur.col));
+ S.cur.row=Math.max(0,Math.min(GRID.rows-d.h,S.cur.row));
+}
+function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
+function drawPersonTiles(){
+ const p=pose(),im=ART[p.key],rows=p.occ;
+ let c0=99,c1=-1,r0=99,r1=-1;
+ rows.forEach((row,r)=>{[...row].forEach((ch,c)=>{if(ch==='#'){c0=Math.min(c0,c);c1=Math.max(c1,c);r0=Math.min(r0,r);r1=Math.max(r1,r);}});});
+ const bw=c1-c0+1,bh=r1-r0+1;
+ for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++){
+  if(rows[r][c]!=='#')continue;
+  const x=GRID.x+c*GRID.cell+2,y=GRID.y+r*GRID.cell+2;
+  ctx.fillStyle='#aeb8eb';rr(x,y,GRID.cell-4,GRID.cell-4,8);ctx.fill();
+  if(im.complete&&im.naturalWidth)
+   ctx.drawImage(im,(c-c0)/bw*im.naturalWidth,(r-r0)/bh*im.naturalHeight,
+    im.naturalWidth/bw,im.naturalHeight/bh,x,y,GRID.cell-4,GRID.cell-4);
+  ctx.strokeStyle='rgba(70,60,110,.30)';ctx.lineWidth=1.2;rr(x,y,GRID.cell-4,GRID.cell-4,8);ctx.stroke();
+ }
+}
+function drawCatPiece(cells,col,row,color,alpha,lift){
+ const [body,dark]=COLORS[color%COLORS.length];
+ ctx.save();ctx.globalAlpha=alpha;
+ for(const [cx,cy] of cells){
+  const x=GRID.x+(col+cx)*GRID.cell+2,y=GRID.y+(row+cy)*GRID.cell+2-lift;
+  ctx.fillStyle=body;rr(x,y,GRID.cell-4,GRID.cell-4,10);ctx.fill();
+  ctx.strokeStyle=dark;ctx.lineWidth=2;rr(x,y,GRID.cell-4,GRID.cell-4,10);ctx.stroke();
+ }
+ // 猫脸画在第一格
+ const [hx,hy]=cells[0];
+ const x=GRID.x+(col+hx)*GRID.cell+GRID.cell/2,y=GRID.y+(row+hy)*GRID.cell+GRID.cell/2-lift;
+ ctx.fillStyle=dark;
+ ctx.beginPath();ctx.moveTo(x-11,y-8);ctx.lineTo(x-13,y-17);ctx.lineTo(x-4,y-12);ctx.closePath();ctx.fill();
+ ctx.beginPath();ctx.moveTo(x+11,y-8);ctx.lineTo(x+13,y-17);ctx.lineTo(x+4,y-12);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#2b2440';
+ ctx.beginPath();ctx.arc(x-6,y-2,2.4,0,7);ctx.arc(x+6,y-2,2.4,0,7);ctx.fill();
+ ctx.strokeStyle='#2b2440';ctx.lineWidth=1.8;ctx.beginPath();
+ ctx.arc(x-3,y+4,3,0.15*Math.PI,0.85*Math.PI);ctx.arc(x+3,y+4,3,0.15*Math.PI,0.85*Math.PI);ctx.stroke();
+ ctx.restore();
+}
+function draw(now){
+ ctx.fillStyle='#232857';ctx.fillRect(0,0,W,H);
+ // 顶栏
+ ctx.fillStyle='rgba(24,20,54,.92)';ctx.fillRect(0,0,W,52);
+ ctx.fillStyle='#fff4dc';ctx.font='900 17px sans-serif';ctx.textAlign='left';
+ ctx.fillText('被窝有猫 · 天降猫猫',16,32);
+ ctx.textAlign='right';ctx.font='700 14px sans-serif';
+ const total=GRID.cols*GRID.rows-personCells().size;
+ const pct=total?Math.round(S.filled.size/total*100):0;
+ ctx.fillText('填满 '+pct+'% · 分 '+S.score,384,32);
+ // 纯色床单
+ ctx.fillStyle='#7a4b2a';rr(34,64,332,452,26);ctx.fill();
+ ctx.fillStyle='#f6ead2';rr(GRID.x-12,GRID.y-12,GRID.cols*GRID.cell+24,GRID.rows*GRID.cell+24,18);ctx.fill();
+ ctx.fillStyle='#fff6e6';rr(GRID.x+GRID.cell,GRID.y-8,GRID.cell*6,58,20);ctx.fill();
+ // 格子
+ const person=personCells();
+ for(let r=0;r<GRID.rows;r++)for(let c=0;c<GRID.cols;c++){
+  const x=GRID.x+c*GRID.cell,y=GRID.y+r*GRID.cell,k=c+','+r;
+  ctx.fillStyle=person.has(k)?'rgba(174,184,235,.38)':'rgba(255,250,235,.55)';
+  rr(x+2,y+2,GRID.cell-4,GRID.cell-4,8);ctx.fill();
+  ctx.strokeStyle='rgba(190,160,120,.35)';ctx.lineWidth=1.2;
+  rr(x+2,y+2,GRID.cell-4,GRID.cell-4,8);ctx.stroke();
+ }
+ drawPersonTiles();
+ for(const pc of S.placed)drawCatPiece(pc.cells,pc.col,pc.row,pc.color,1,0);
+ // 正在掉的猫：影子=落点，本体从天上降
+ if(S.cur&&S.started){
+  const st=placementState();
+  for(const [c,r] of curCells()){
+   if(c<0||r<0||c>=GRID.cols||r>=GRID.rows)continue;
+   const x=GRID.x+c*GRID.cell+2,y=GRID.y+r*GRID.cell+2;
+   ctx.fillStyle=st==='ok'?'rgba(120,220,150,.45)':'rgba(232,70,90,.45)';
+   rr(x,y,GRID.cell-4,GRID.cell-4,8);ctx.fill();
+  }
+  const p=Math.min(1,S.fallT/S.fallDur);
+  const lift=(1-p)*(1-p)*150;
+  drawCatPiece(S.cur.cells,S.cur.col,S.cur.row,S.cur.color,0.55+0.45*p,lift);
+  // 下落进度条
+  ctx.fillStyle='rgba(255,255,255,.18)';rr(64,528,272,8,4);ctx.fill();
+  ctx.fillStyle=p>0.8?'#e8465a':'#f3b04c';rr(64,528,272*p,8,4);ctx.fill();
+ }
+ // 底部提示
+ ctx.fillStyle='rgba(24,20,54,.92)';ctx.fillRect(0,514,W,46);
+ ctx.fillStyle='#fff4dc';ctx.font='700 15px sans-serif';ctx.textAlign='center';
+ const hint=!S.started?'点一下开始 · 猫会从天上掉下来'
+  :(now<S.msgUntil?S.msg:'拖动移位 · 点猫旋转 · 双击立刻落下');
+ ctx.fillText(hint,W/2,543);
+ if(!S.started){
+  ctx.fillStyle='rgba(20,16,50,.45)';ctx.fillRect(0,52,W,462);
+  ctx.fillStyle='#fff4dc';ctx.font='900 30px sans-serif';
+  ctx.fillText('天降猫猫',W/2,250);
+  ctx.font='700 16px sans-serif';
+  ctx.fillText('奇形怪状的猫一直掉',W/2,286);
+  ctx.fillText('尽快把人以外的空格填满',W/2,312);
+  ctx.fillText('填满他就翻身换睡姿',W/2,338);
+ }
+}
+let last=performance.now();
+function frame(now){
+ const dt=now-last;last=now;
+ if(S.started&&S.cur){
+  S.fallT+=dt;
+  if(S.fallT>=S.fallDur)land();
+ }
+ draw(now);
+ requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* 输入：拖动移位（按格），轻点旋转，双击落下 */
+let drag=null,lastTap=0;
+function toLogical(e){
+ const r=cv.getBoundingClientRect();
+ return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H};
+}
+cv.addEventListener('pointerdown',e=>{
+ e.preventDefault();
+ if(!S.started){S.started=true;startRound();return;}
+ const p=toLogical(e);
+ drag={x:p.x,y:p.y,col:S.cur?S.cur.col:0,row:S.cur?S.cur.row:0,moved:false,at:performance.now()};
+});
+cv.addEventListener('pointermove',e=>{
+ if(!drag||!S.cur)return;
+ const p=toLogical(e);
+ const dc=Math.round((p.x-drag.x)/GRID.cell),dr=Math.round((p.y-drag.y)/GRID.cell);
+ if(dc||dr)drag.moved=true;
+ const d=shapeDims(S.cur.cells);
+ S.cur.col=Math.max(0,Math.min(GRID.cols-d.w,drag.col+dc));
+ S.cur.row=Math.max(0,Math.min(GRID.rows-d.h,drag.row+dr));
+});
+cv.addEventListener('pointerup',e=>{
+ if(!drag)return;
+ const quick=performance.now()-drag.at<260;
+ if(quick&&!drag.moved){
+  const now=performance.now();
+  if(now-lastTap<320){land();lastTap=0;}
+  else{rotate();lastTap=now;}
+ }
+ drag=null;
+});
+addEventListener('keydown',e=>{
+ if(!S.started){S.started=true;startRound();return;}
+ if(!S.cur)return;
+ const d=shapeDims(S.cur.cells);
+ if(e.key==='ArrowLeft')S.cur.col=Math.max(0,S.cur.col-1);
+ else if(e.key==='ArrowRight')S.cur.col=Math.min(GRID.cols-d.w,S.cur.col+1);
+ else if(e.key==='ArrowUp')S.cur.row=Math.max(0,S.cur.row-1);
+ else if(e.key==='ArrowDown')S.cur.row=Math.min(GRID.rows-d.h,S.cur.row+1);
+ else if(e.key===' '){e.preventDefault();rotate();}
+ else if(e.key==='Enter')land();
+});
+function fit(){
+ const sc=Math.min(innerWidth/W,innerHeight/H);
+ cv.style.width=(W*sc)+'px';cv.style.height=(H*sc)+'px';
+}
+addEventListener('resize',fit);fit();
+</script></body></html>

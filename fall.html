@@ -265,19 +265,13 @@ function draw(now){
  for(const pc of S.placed)drawCatPiece(pc.cells,pc.col,pc.row,pc.color,1,0);
  // 正在掉的猫：影子=落点，本体从天上降
  if(S.cur&&S.started){
-  const st=placementState();
-  for(const [c,r] of curCells()){
-   if(c<0||r<0||c>=GRID.cols||r>=GRID.rows)continue;
-   const x=GRID.x+c*GRID.cell+2,y=GRID.y+r*GRID.cell+2;
-   ctx.fillStyle=st==='ok'?'rgba(80,210,130,.62)':'rgba(232,70,90,.62)';
-   rr(x,y,GRID.cell-4,GRID.cell-4,8);ctx.fill();
-   ctx.strokeStyle=st==='ok'?'rgba(30,160,90,.9)':'rgba(200,30,55,.9)';ctx.lineWidth=2.4;
-   rr(x,y,GRID.cell-4,GRID.cell-4,8);ctx.stroke();
-  }
   const p=Math.min(1,S.fallT/S.fallDur);
-  const lift=(1-p)*(1-p)*150;
-  drawCatPiece(S.cur.cells,S.cur.col,S.cur.row,S.cur.color,0.55+0.45*p,lift);
-  // 下落进度条
+  // 猫没有落点：本体所在格就是它要落的格，只用大小变化表示正在掉
+  const cx=GRID.x+(S.cur.col+shapeDims(S.cur.cells).w/2)*GRID.cell;
+  const cy=GRID.y+(S.cur.row+shapeDims(S.cur.cells).h/2)*GRID.cell;
+  ctx.fillStyle='rgba(60,45,90,.20)';
+  ctx.beginPath();ctx.ellipse(cx,cy+16,42*(0.6+0.4*p),10,0,0,7);ctx.fill();
+  drawCatPiece(S.cur.cells,S.cur.col,S.cur.row,S.cur.color,S.holding?1:0.82+0.18*p,0);
   ctx.fillStyle='rgba(255,255,255,.18)';rr(64,528,272,8,4);ctx.fill();
   ctx.fillStyle=p>0.8?'#e8465a':'#f3b04c';rr(64,528,272*p,8,4);ctx.fill();
  }
@@ -315,7 +309,7 @@ function draw(now){
  ctx.fillStyle='rgba(24,20,54,.92)';ctx.fillRect(0,514,W,46);
  ctx.fillStyle='#fff4dc';ctx.font='700 15px sans-serif';ctx.textAlign='center';
  const hint=!S.started?'点一下开始 · 猫会从天上掉下来'
-  :(now<S.msgUntil?S.msg:'抓住猫就不掉 · 松手落下 · ↻旋转');
+  :(now<S.msgUntil?S.msg:'抓住猫身就不掉 · 松手落下 · ↻旋转');
  ctx.fillText(hint,W/2,543);
  if(!S.started){
   ctx.fillStyle='rgba(20,16,50,.45)';ctx.fillRect(0,52,W,462);
@@ -357,8 +351,12 @@ cv.addEventListener('pointerdown',e=>{
   return;
  }
  if(S.cur&&Math.hypot(p.x-362,p.y-472)<30){rotate();return;}
+ if(!S.cur)return;
+ const pc=(p.x-GRID.x)/GRID.cell,pr=(p.y-GRID.y)/GRID.cell;
+ const hit=S.cur.cells.some(([cx,cy])=>Math.abs(pc-(S.cur.col+cx+0.5))<0.85&&Math.abs(pr-(S.cur.row+cy+0.5))<0.85);
+ if(!hit)return; // 没抓到猫，猫继续往下掉
  S.holding=true;
- drag={x:p.x,y:p.y,col:S.cur?S.cur.col:0,row:S.cur?S.cur.row:0,moved:false,at:performance.now()};
+ drag={x:p.x,y:p.y,col:S.cur.col,row:S.cur.row,moved:false,at:performance.now()};
 });
 cv.addEventListener('pointermove',e=>{
  if(!drag||!S.cur)return;

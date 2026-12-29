@@ -1082,7 +1082,7 @@ function chooseCat(i){
 function syncHud(){renderBottom();} // 指标游玩时隐藏，只在结算出现
 /* ============ 绘制 ============ */
 function drawBed(now){
-  if(ART.bg&&ART.bed){
+  if(false&&ART.bg&&ART.bed){
     ctx.drawImage(ART.bg,0,0,W,H);
     ctx.fillStyle='rgba(20,16,50,.18)';ctx.fillRect(0,0,W,H);
     ctx.save();rr(30,18,340,536,26);
@@ -1116,7 +1116,7 @@ function drawBed(now){
   ctx.fillStyle='#e9d9bc';rr(sx,sy,sw,sh,18);ctx.fill();          // 床单外沿（包边）
   ctx.fillStyle='#f3e7d3';ctx.fillRect(GRID.x,GRID.y,GRID.cols*GRID.cell,GRID.rows*GRID.cell);
   for(let r=0;r<GRID.rows;r++)for(let c=0;c<GRID.cols;c++)       // 按格底纹，与格线同源
-    if((c+r)%2===0){ctx.fillStyle='rgba(214,188,146,.20)';
+    if((c+r)%2===0){ctx.fillStyle='rgba(214,188,146,.05)';
       ctx.fillRect(GRID.x+c*GRID.cell,GRID.y+r*GRID.cell,GRID.cell,GRID.cell);}
   ctx.strokeStyle='rgba(190,160,120,.55)';ctx.lineWidth=1.6;     // 内区边缘=网格外框
   ctx.strokeRect(GRID.x,GRID.y,GRID.cols*GRID.cell,GRID.rows*GRID.cell);
@@ -1139,72 +1139,31 @@ function drawBed(now){
 }
 function drawGrid(now){
   const dragging=S.drag&&S.drag.type==='cat';
-  const x0=GRID.x,y0=GRID.y,w=GRID.cols*GRID.cell,h=GRID.rows*GRID.cell;
-  ctx.save();ctx.beginPath();ctx.rect(x0,y0,w,h); // 与床单内区矩形完全一致
-  if(S.phase==='place'){ // 掀被后常显：躯体灰格（不可放）、头/肚子红格（危险）；拖猫时更明显
-    const occ=currentOccupancy(),pulse=.5+.5*Math.sin(now/240);
-    for(let r=0;r<GRID.rows;r++)for(let c=0;c<GRID.cols;c++){
-      const t=occ[r][c];if(t==='.')continue;
-      ctx.fillStyle=t==='#'
-        ?`rgba(105,108,122,${dragging?.36:.20})`
-        :`rgba(226,40,60,${(dragging?.34:.24)+pulse*.12})`;
-      rr(x0+c*GRID.cell+2,y0+r*GRID.cell+2,GRID.cell-4,GRID.cell-4,9);ctx.fill();
-    }
+  const occ=S.phase==='place'?currentOccupancy():null;
+  for(let r=0;r<GRID.rows;r++)for(let c=0;c<GRID.cols;c++){
+    const x=GRID.x+c*GRID.cell,y=GRID.y+r*GRID.cell;
+    const t=occ?occ[r][c]:'.';
+    ctx.fillStyle=t==='.'?(dragging?'rgba(255,250,235,.75)':'rgba(255,250,235,.45)')
+      :'rgba(174,184,235,.38)';
+    rr(x+2,y+2,GRID.cell-4,GRID.cell-4,8);ctx.fill();
+    ctx.strokeStyle=dragging&&t==='.'?'rgba(243,115,33,.55)':'rgba(190,160,120,.35)';
+    ctx.lineWidth=dragging&&t==='.'?2:1.2;
+    rr(x+2,y+2,GRID.cell-4,GRID.cell-4,8);ctx.stroke();
   }
-  ctx.strokeStyle=dragging?'rgba(255,244,220,.65)':'rgba(255,244,220,.38)';
-  ctx.lineWidth=2;ctx.setLineDash([7,7]);ctx.lineCap='round';
-  ctx.beginPath();
-  for(let c=1;c<GRID.cols;c++){ctx.moveTo(x0+c*GRID.cell,y0);ctx.lineTo(x0+c*GRID.cell,y0+h);}
-  for(let r=1;r<GRID.rows;r++){ctx.moveTo(x0,y0+r*GRID.cell);ctx.lineTo(x0+w,y0+r*GRID.cell);}
-  ctx.stroke();ctx.setLineDash([]);
-  ctx.restore();
-  ctx.strokeStyle=dragging?'rgba(180,120,70,.6)':'rgba(190,160,120,.28)';
-  ctx.lineWidth=1.6;ctx.strokeRect(x0,y0,w,h);
 }
 function drawCellOverlay(now){
   if(S.phase!=='place')return;
-  { // 格线压在人物上层：白线+深色描边，床面再花也看得清
-    const x0=GRID.x,y0=GRID.y,w=GRID.cols*GRID.cell,h=GRID.rows*GRID.cell;
-    ctx.save();ctx.beginPath();ctx.rect(x0,y0,w,h);
-    const _drag=S.drag&&S.drag.type==='cat';
-    if(_drag){const _occ=currentOccupancy();
-      for(let r=0;r<GRID.rows;r++)for(let c=0;c<GRID.cols;c++)
-        if(_occ[r][c]==='.'){ctx.fillStyle='rgba(255,238,196,.13)';
-          rr(x0+c*GRID.cell+2,y0+r*GRID.cell+2,GRID.cell-4,GRID.cell-4,9);ctx.fill();}}
-    for(const [style,lw] of _drag?[['rgba(70,55,110,.28)',4],['rgba(255,240,205,.92)',2.6]]
-                                  :[['rgba(70,55,110,.16)',3.4],['rgba(255,244,220,.5)',2]]){
-      ctx.setLineDash([7,7]);ctx.lineCap='round';
-      ctx.strokeStyle=style;ctx.lineWidth=lw;ctx.beginPath();
-      for(let c=1;c<GRID.cols;c++){ctx.moveTo(x0+c*GRID.cell,y0);ctx.lineTo(x0+c*GRID.cell,y0+h);}
-      for(let r=1;r<GRID.rows;r++){ctx.moveTo(x0,y0+r*GRID.cell);ctx.lineTo(x0+w,y0+r*GRID.cell);}
-      ctx.stroke();ctx.setLineDash([]);
-    }
-    ctx.restore();
-  }
   const dragging=S.drag&&S.drag.type==='cat',occ=currentOccupancy();
   const pulse=.5+.5*Math.sin(now/240);
-  ctx.save();ctx.beginPath();ctx.rect(GRID.x,GRID.y,GRID.cols*GRID.cell,GRID.rows*GRID.cell);
   for(let r=0;r<GRID.rows;r++)for(let c=0;c<GRID.cols;c++){
-    const t=occ[r][c];if(t==='.')continue;
-    const x=GRID.x+c*GRID.cell,y=GRID.y+r*GRID.cell;
-    if(t==='#'){ // 灰格：半透明灰+斜纹，压在人身子上也看得出不可放
-      ctx.fillStyle=`rgba(120,122,140,${dragging?.30:.18})`;rr(x+2,y+2,GRID.cell-4,GRID.cell-4,9);ctx.fill();
-      ctx.strokeStyle=`rgba(62,64,78,${dragging?.55:.38})`;ctx.lineWidth=2;
-      ctx.beginPath();
-      for(let d=-GRID.cell;d<GRID.cell;d+=11){ctx.moveTo(x+d,y+GRID.cell);ctx.lineTo(x+d+GRID.cell,y);}
-      ctx.save();ctx.beginPath();ctx.rect(x,y,GRID.cell,GRID.cell);ctx.stroke();ctx.restore();
-    }else{ // 红格：红色半透明脉动+虚线框
-      ctx.fillStyle=`rgba(232,70,90,${.18+pulse*.14+(dragging?.08:0)})`;rr(x+2,y+2,GRID.cell-4,GRID.cell-4,9);ctx.fill();
-      ctx.strokeStyle=`rgba(224,40,60,${.55+pulse*.4})`;ctx.lineWidth=2;ctx.setLineDash([5,4]);
-      rr(x+2,y+2,GRID.cell-4,GRID.cell-4,7);ctx.stroke();ctx.setLineDash([]);
+    const t=occ[r][c],x=GRID.x+c*GRID.cell,y=GRID.y+r*GRID.cell;
+    if(t==='.'&&dragging){
+      ctx.fillStyle='rgba(255,214,140,.28)';rr(x+2,y+2,GRID.cell-4,GRID.cell-4,8);ctx.fill();
+    }else if(t==='F'||t==='B'){
+      ctx.fillStyle=`rgba(232,70,90,${.20+pulse*.16})`;rr(x+2,y+2,GRID.cell-4,GRID.cell-4,8);ctx.fill();
+      ctx.strokeStyle=`rgba(224,40,60,${.6+pulse*.35})`;ctx.lineWidth=2.4;
+      rr(x+2,y+2,GRID.cell-4,GRID.cell-4,8);ctx.stroke();
     }
-  }
-  ctx.restore();
-  // 头/肚子危险圈（格子之外再圈一层，一眼认出）
-  const pose=occupancyPose(),belly=bellyCenter(pose);
-  for(const [cx,cy,rad] of[[pose.head[0],pose.head[1],36],[belly[0],belly[1],32]]){
-    ctx.strokeStyle=`rgba(224,40,60,${.45+pulse*.45})`;ctx.lineWidth=2.6;ctx.setLineDash([7,6]);
-    ctx.beginPath();ctx.arc(cx,cy,rad+pulse*2.5,0,7);ctx.stroke();ctx.setLineDash([]);
   }
 }
 function drawGhost(now){
@@ -1359,6 +1318,26 @@ function drawPoseImg(key,rect,alpha,dx,dy,scaleY){
   ctx.drawImage(im,x,y,w,h);ctx.restore();
   return{x,y,w,h:h/(scaleY||1)};
 }
+function drawPoseTiles(key,alpha,dx,dy){
+  const im=ART[key],rows=POSE_OCC[key];
+  if(!im||!rows)return null;
+  let c0=99,c1=-1,r0=99,r1=-1;
+  rows.forEach((row,r)=>{[...row].forEach((ch,c)=>{if(ch==='#'){c0=Math.min(c0,c);c1=Math.max(c1,c);r0=Math.min(r0,r);r1=Math.max(r1,r);}});});
+  if(c1<0)return null;
+  const bw=c1-c0+1,bh=r1-r0+1;
+  ctx.save();ctx.globalAlpha=alpha;
+  for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++){
+    if(rows[r][c]!=='#')continue;
+    const sx=(c-c0)/bw*im.width,sy=(r-r0)/bh*im.height;
+    const sw=im.width/bw,sh=im.height/bh;
+    const x=GRID.x+c*GRID.cell+2+dx,y=GRID.y+r*GRID.cell+2+dy;
+    ctx.drawImage(im,sx,sy,sw,sh,x,y,GRID.cell-4,GRID.cell-4);
+    ctx.strokeStyle='rgba(70,60,110,.28)';ctx.lineWidth=1.2;
+    rr(x,y,GRID.cell-4,GRID.cell-4,8);ctx.stroke();
+  }
+  ctx.restore();
+  return{x:GRID.x+c0*GRID.cell+dx,y:GRID.y+r0*GRID.cell+dy,w:bw*GRID.cell,h:bh*GRID.cell};
+}
 function drawPosePerson(now,p,lv){
   const awake=now<S.wakeUntil||now<S.sitUntil;
   const cold=coldIntensity(now);
@@ -1378,13 +1357,13 @@ function drawPosePerson(now,p,lv){
     headKey='pose_sit';
   }else if(lv.swing&&lv.swing.kind==='roll'&&lv.altPose&&ART['pose_'+S.level+'b']){
     const t=clamp(S.flip.t,0,1);
-    drawPoseImg('pose_'+S.level,poseRect(lv.pose),1-t,dx+shakeX,shakeY,breathe);
-    drawn=drawPoseImg('pose_'+S.level+'b',poseRect(lv.altPose),t,dx+shakeX,shakeY,breathe);
+    drawPoseTiles('pose_'+S.level,1-t,dx+shakeX,shakeY);
+    drawn=drawPoseTiles('pose_'+S.level+'b',t,dx+shakeX,shakeY);
     if(t<.5){headKey='pose_'+S.level;
-      drawn=drawPoseImg('pose_'+S.level,poseRect(lv.pose),0,dx+shakeX,shakeY,breathe);}
+      drawn=drawPoseTiles('pose_'+S.level,0,dx+shakeX,shakeY);}
     else headKey='pose_'+S.level+'b';
   }else{
-    drawn=drawPoseImg('pose_'+S.level,poseRect(lv.pose),1,dx+shakeX,shakeY,breathe);
+    drawn=drawPoseTiles('pose_'+S.level,1,dx+shakeX,shakeY);
   }
   if(cold>0&&drawn){ctx.fillStyle=`rgba(135,190,235,${.20*cold})`;
     ctx.beginPath();ctx.ellipse(drawn.x+drawn.w/2,drawn.y+drawn.h/2,drawn.w/2,drawn.h/2,0,0,7);ctx.fill();}
